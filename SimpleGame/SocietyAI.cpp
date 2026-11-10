@@ -79,7 +79,11 @@ bool Society::TryStartPlayerCombat(NpcActor& npc, ActorUpdateContext& context)
     }
     const bool plunderer = npc.plunderWeight > .7f;
     const bool pkOpponent = pkEnabled && (npc.job == NpcJob::Hunter || npc.job == NpcJob::Raider);
-    const bool pursuingGuard = npc.job == NpcJob::Guard && wanted >= 25;
+    const auto player = context.player.WorldPosition();
+    const bool pursuingGuard =
+        !plunderer && !pkOpponent && npc.job == NpcJob::Guard && wanted >= 25
+        && (cameraReport_
+            || context.navigation.ClearPath(context.world, npc.WorldPosition(), player));
     if (!plunderer && !pkOpponent && !pursuingGuard)
     {
         return false;
@@ -88,11 +92,127 @@ bool Society::TryStartPlayerCombat(NpcActor& npc, ActorUpdateContext& context)
     npc.target = 0;
     npc.againstPlayer = true;
     npc.action = NpcAction::Raid;
-    SetDestination(npc, context.player.WorldPosition());
+    npc.pursuit = {};
+    if (pursuingGuard)
+    {
+        npc.pursuit.active = true;
+        npc.pursuit.lastKnown = player;
+    }
+    SetDestination(npc, player);
     npc.think = .5f;
-    Log(npc.Name() + " / 고스트와 PK 교전 시작");
+    Log(npc.Name() + (pursuingGuard ? " / 수배 추격 시작" : " / 고스트와 PK 교전 시작"));
     context.events.Say(npc.Name() + " 교전 / 스마트폰 자동 반격 · H 수동 공격");
     return true;
+}
+
+void Society::UpdateWantedPursuit(NpcActor& npc, float dt, ActorUpdateContext& context)
+{
+    auto& pursuit = npc.pursuit;
+    auto position = npc.WorldPosition();
+    auto endPursuit = [&]()
+    {
+        pursuit = {};
+        npc.againstPlayer = false;
+        npc.target = 0;
+        npc.action = NpcAction::Rest;
+        npc.destinationTown = npc.home;
+        SetDestination(npc, npc.HomePosition());
+    };
+    if (context.player.stats.Dead() || npc.health < npc.MaxHealth() * .25f)
+    {
+        endPursuit();
+        return;
+    }
+    const auto player = context.player.WorldPosition();
+    const double playerDistance = Distance(position, player);
+    const bool direct = playerDistance <= PlayerPkDetectionRange
+                        && context.navigation.ClearPath(context.world, position, player);
+    const bool observed = direct || cameraReport_.has_value();
+    if (observed)
+    {
+        pursuit.lastKnown = direct ? player : *cameraReport_;
+        npc.destination = pursuit.lastKnown;
+    }
+    const double distance = Distance(position, pursuit.lastKnown);
+    if (distance > 1400)
+    {
+        endPursuit();
+        return;
+    }
+    if (observed)
+    {
+        pursuit.searching = false;
+        pursuit.route.clear();
+        if (direct && playerDistance < PlayerPkAttackRange)
+        {
+            StrikePlayer(npc, context);
+        }
+        else
+        {
+            const auto goal =
+                direct ? player
+                       : context.navigation.FollowFlow(position, pursuit.lastKnown, context.world);
+            context.navigation.MoveActor(position, goal, 100.f * dt, context.world);
+            npc.SetWorldPosition(position);
+        }
+        return;
+    }
+    if (!pursuit.searching)
+    {
+        pursuit.searching = true;
+        pursuit.searchTime = 5;
+        pursuit.routeRetry = pursuit.stuckTime = 0;
+        pursuit.routeStep = 0;
+    }
+    if (distance <= 12)
+    {
+        pursuit.searchTime -= dt;
+        if (pursuit.searchTime <= 0)
+        {
+            endPursuit();
+            Log(npc.Name() + " / 마지막 확인 지점 수색 종료");
+        }
+        return;
+    }
+    pursuit.searchTime = 5;
+    pursuit.routeRetry -= dt;
+    if (pursuit.routeStep >= pursuit.route.size() && pursuit.routeRetry <= 0)
+    {
+        pursuit.route = context.navigation.FindRoute(position, pursuit.lastKnown, context.world);
+        pursuit.routeStep = 0;
+        pursuit.routeRetry = 1;
+    }
+    while (pursuit.routeStep < pursuit.route.size()
+           && Distance(position, pursuit.route[pursuit.routeStep]) < 5)
+    {
+        ++pursuit.routeStep;
+    }
+    const auto before = position;
+    if (pursuit.routeStep < pursuit.route.size())
+    {
+        context.navigation.MoveActor(position,
+                                     pursuit.route[pursuit.routeStep],
+                                     100.f * dt,
+                                     context.world);
+        npc.SetWorldPosition(position);
+    }
+    if (Distance(before, position) > .0001)
+    {
+        pursuit.stuckTime = 0;
+    }
+    else
+    {
+        if (pursuit.routeRetry <= 0)
+        {
+            pursuit.route.clear();
+            pursuit.routeStep = 0;
+        }
+        pursuit.stuckTime += dt;
+        if (pursuit.stuckTime >= 5)
+        {
+            endPursuit();
+        }
+    }
 }
 
 void Society::Decide(NpcActor& npc, ActorUpdateContext& context)
@@ -100,6 +220,7 @@ void Society::Decide(NpcActor& npc, ActorUpdateContext& context)
     ++npc.decisions;
     npc.target = 0;
     npc.againstPlayer = false;
+    npc.pursuit = {};
     npc.destinationTown = npc.home;
     const float deficit = 1 - npc.health / npc.MaxHealth();
     NpcAction choice = NpcAction::Hunt;
@@ -233,6 +354,7 @@ void Society::Respawn(NpcActor& npc, SceneGraph& scene)
     npc.attackCooldown = 1;
     npc.target = 0;
     npc.againstPlayer = false;
+    npc.pursuit = {};
     npc.action = NpcAction::Rest;
     npc.destinationTown = npc.home;
     npc.SetWorldPosition(npc.HomePosition());
@@ -325,12 +447,31 @@ void Society::Strike(NpcActor& attacker, NpcActor& victim, ActorUpdateContext& c
     }
     victim.target = attacker.Id();
     victim.againstPlayer = false;
+    victim.pursuit = {};
     victim.action = NpcAction::Raid;
     victim.think = 0;
     if (victim.health <= 0)
     {
         Defeat(victim, &attacker, context);
     }
+}
+
+void Society::StrikePlayer(NpcActor& attacker, ActorUpdateContext& context)
+{
+    if (attacker.attackCooldown > 0)
+    {
+        return;
+    }
+    const float previousHealth = context.player.stats.Health();
+    context.events.Hurt(10, context.player.WorldPosition());
+    attacker.attackCooldown = 1;
+    if (attacker.job != NpcJob::Guard)
+    {
+        attacker.notoriety = std::min(100.f, attacker.notoriety + 6);
+    }
+    const int loss = context.player.stats.Health() < previousHealth ? std::min(credits, 3) : 0;
+    credits -= loss;
+    attacker.credits = std::min(1000000, attacker.credits + loss);
 }
 
 void Society::UpdateNpc(NpcActor& npc, float dt, ActorUpdateContext& context)
@@ -365,6 +506,11 @@ void Society::UpdateNpc(NpcActor& npc, float dt, ActorUpdateContext& context)
         npc.playerScan = .5f;
         TryStartPlayerCombat(npc, context);
     }
+    if (npc.pursuit.active)
+    {
+        UpdateWantedPursuit(npc, dt, context);
+        return;
+    }
     if (npc.action == NpcAction::Raid)
     {
         auto victim = dynamic_cast<NpcActor*>(context.scene.Find(npc.target));
@@ -393,21 +539,11 @@ void Society::UpdateNpc(NpcActor& npc, float dt, ActorUpdateContext& context)
                 || context.navigation.ClearPath(context.world, npc.WorldPosition(), target));
         if (canStrike)
         {
-            if (npc.againstPlayer && npc.attackCooldown <= 0)
+            if (npc.againstPlayer)
             {
-                const float previousHealth = context.player.stats.Health();
-                context.events.Hurt(10, target);
-                npc.attackCooldown = 1;
-                if (npc.job != NpcJob::Guard)
-                {
-                    npc.notoriety = std::min(100.f, npc.notoriety + 6);
-                }
-                const int loss =
-                    context.player.stats.Health() < previousHealth ? std::min(credits, 3) : 0;
-                credits -= loss;
-                npc.credits = std::min(1000000, npc.credits + loss);
+                StrikePlayer(npc, context);
             }
-            else if (!npc.againstPlayer)
+            else
             {
                 Strike(npc, *victim, context);
             }
@@ -458,7 +594,7 @@ void Society::UpdateNpc(NpcActor& npc, float dt, ActorUpdateContext& context)
             {
                 continue;
             }
-            enemy.health -= 18 + std::min(20.f, npc.insight * .1f);
+            enemy.health -= enemy.DamageTaken(18 + std::min(20.f, npc.insight * .1f));
             enemy.hitFlash = .15f;
             enemy.npcThreat = npc.Id();
             npc.attackCooldown = 1;

@@ -12,6 +12,8 @@ class World
   public:
 
     static constexpr double ChunkSize = 640.0;
+    static constexpr double HackRange = 125;
+    static constexpr double CameraRange = 155;
     static constexpr double CoordinateLimit = 1.0e12;
     static constexpr uint64_t Seed = 0x4e494748544c494eULL;
     void ConfigureLevelOne(uint64_t seed);
@@ -38,7 +40,9 @@ class World
     };
 
     WalkabilitySnapshot CaptureWalkability() const;
-    Device NearestDevice(WorldPoint point) const;
+    Device NearestDevice(WorldPoint point, bool bossJammerAvailable = false) const;
+    bool CameraReporting(const Device& device) const;
+    bool CameraDetects(WorldPoint point) const;
     std::vector<Device> Devices(const ChunkKey& key) const;
     const ChunkChanges& Changes(const ChunkKey& key) const;
 

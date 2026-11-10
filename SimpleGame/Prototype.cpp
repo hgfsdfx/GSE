@@ -19,7 +19,26 @@ namespace
 
     bool SameDevice(const Device& a, const Device& b)
     {
-        return a.valid && b.valid && a.key == b.key && a.type == b.type;
+        return a.valid && b.valid && a.key == b.key && a.type == b.type
+               && a.position.x == b.position.x && a.position.y == b.position.y;
+    }
+
+    const char* DeviceName(DeviceType type)
+    {
+        switch (type)
+        {
+            case DeviceType::Power:
+                return "전력 중계기";
+            case DeviceType::Camera:
+                return "카메라";
+            case DeviceType::Building:
+                return "건물 조명";
+            case DeviceType::BossJammer:
+                return "WARDEN-01 교란 단말";
+            case DeviceType::CombatRelay:
+                return "드론 전투 중계기";
+        }
+        return "";
     }
 
     std::string Decimal(float n)
@@ -66,7 +85,7 @@ Prototype::Prototype(Renderer& renderer, const std::filesystem::path& savePath)
             {key.x * World::ChunkSize + 50, key.y * World::ChunkSize + 50});
     }
     camera_ = level_.Player().WorldPosition();
-    target_ = world_.NearestDevice(level_.Player().WorldPosition());
+    target_ = world_.NearestDevice(level_.Player().WorldPosition(), level_.Boss() != nullptr);
     const std::string message = level_.TakeMessage();
     if (!message.empty())
     {
@@ -240,6 +259,9 @@ void Prototype::Update(float dt)
     if (level_.Dead())
     {
         moving_ = false;
+        target_ = {};
+        hacking_ = {};
+        hackProgress_ = 0;
         level_.Update(dt, world_, StreamRadius());
         UpdateModelVisuals(dt);
         return;
@@ -257,9 +279,10 @@ void Prototype::Update(float dt)
     const double follow = 1 - std::exp(-dt * 8);
     camera_.x += (level_.Player().WorldPosition().x - camera_.x) * follow;
     camera_.y += (level_.Player().WorldPosition().y - camera_.y) * follow;
-    target_ = world_.NearestDevice(level_.Player().WorldPosition());
-    const bool wantsHack =
-        !level_.Dead() && keys_['e'] && target_.valid && !moving_ && lockdown_ <= 0;
+    target_ = world_.NearestDevice(level_.Player().WorldPosition(),
+                                   !level_.Dead() && level_.Boss() != nullptr);
+    const bool wantsHack = !level_.Dead() && keys_['e'] && target_.valid && !moving_
+                           && lockdown_ <= 0 && DeviceCooldown(target_) <= 0;
     if (wantsHack)
     {
         if (!SameDevice(target_, hacking_))
@@ -280,20 +303,7 @@ void Prototype::Update(float dt)
         hackProgress_ = 0;
         hacking_.valid = false;
     }
-    bool watched = false;
-    const auto key = world_.KeyAt(level_.Player().WorldPosition());
-    for (const auto& device : world_.Devices(key))
-    {
-        if (device.type == DeviceType::Camera && world_.Powered(key)
-            && !world_.Changes(key).cameraOff
-            && std::hypot(level_.Player().WorldPosition().x - device.position.x,
-                          level_.Player().WorldPosition().y - device.position.y)
-                   < 155)
-        {
-            watched = true;
-        }
-    }
-    if (watched && wantsHack)
+    if (wantsHack && world_.CameraDetects(level_.Player().WorldPosition()))
     {
         trace_ = std::min(100.f, trace_ + dt * 9);
     }
@@ -321,8 +331,53 @@ void Prototype::Update(float dt)
     }
 }
 
+float Prototype::DeviceCooldown(const Device& device) const
+{
+    if (device.type == DeviceType::BossJammer)
+    {
+        const auto* boss = level_.Boss();
+        return boss ? boss->jammerCooldown : 0;
+    }
+    return device.type == DeviceType::CombatRelay ? level_.CombatRelayCooldown() : 0;
+}
+
+std::string Prototype::DevicePrompt(const Device& device) const
+{
+    if (const float cooldown = DeviceCooldown(device); cooldown > 0)
+    {
+        return "재사용 " + std::to_string(int(std::ceil(cooldown))) + "초";
+    }
+    if (lockdown_ > 0)
+    {
+        return "접속 차단 " + std::to_string(int(std::ceil(lockdown_))) + "초";
+    }
+    return "E 길게 누르기";
+}
+
 void Prototype::Hack(const Device& target)
 {
+    const auto current =
+        world_.NearestDevice(level_.Player().WorldPosition(), level_.Boss() != nullptr);
+    if (paused_ || level_.Dead() || moving_ || lockdown_ > 0 || !SameDevice(current, target)
+        || DeviceCooldown(current) > 0)
+    {
+        return;
+    }
+    if (target.type == DeviceType::BossJammer)
+    {
+        if (level_.JamBoss())
+        {
+            Notify("WARDEN-01 공격 교란");
+        }
+        return;
+    }
+    if (target.type == DeviceType::CombatRelay)
+    {
+        Notify(level_.ActivateCombatRelay(current.position)
+                   ? "드론 전투 중계기 발동"
+                   : "범위 안에 교란할 일반 드론이 없습니다");
+        return;
+    }
     if (target.type == DeviceType::Power)
     {
         if (level_.Citizens().story == 3 && target.key == ChunkKey{0, 0})
@@ -351,7 +406,7 @@ void Prototype::Hack(const Device& target)
         Notify(change.cameraOff ? "카메라 영상 반복 / 지역 추적 억제" : "카메라 감시 복원");
         trace_ = std::min(100.f, trace_ + 14);
     }
-    else
+    else if (target.type == DeviceType::Building)
     {
         if (!world_.Powered(target.key))
         {
@@ -372,6 +427,10 @@ void Prototype::Hack(const Device& target)
             Notify(change.lightsOff ? "건물 조명 꺼짐" : "건물 조명 켜짐");
         }
         trace_ = std::min(100.f, trace_ + 22);
+    }
+    else
+    {
+        return;
     }
     level_.SocietyHack(target, world_);
     const auto storyMessage = level_.TakeMessage();
@@ -426,10 +485,24 @@ void Prototype::Ground(const GroundActor& actor)
     if (scan_)
     {
         const auto devices = world_.Devices(chunk.key);
-        for (size_t i = 1; i < devices.size(); ++i)
+        const auto power = std::find_if(devices.begin(),
+                                        devices.end(),
+                                        [](const Device& device)
+                                        {
+                                            return device.type == DeviceType::Power;
+                                        });
+        if (power == devices.end())
         {
-            const Point a = Project(devices[0].position.x, devices[0].position.y),
-                        b = Project(devices[i].position.x, devices[i].position.y);
+            return;
+        }
+        for (const auto& device : devices)
+        {
+            if (device.type != DeviceType::Camera && device.type != DeviceType::Building)
+            {
+                continue;
+            }
+            const Point a = Project(power->position.x, power->position.y),
+                        b = Project(device.position.x, device.position.y);
             for (int j = 0; j < 12; j += 2)
             {
                 r_.Line(a + (b - a) * (j / 12.f),
@@ -573,23 +646,42 @@ void Prototype::DrawBuildingMesh(const Building& b, bool power)
 
 void Prototype::DrawDevice(const Device& device)
 {
+    const bool securityScan = scan_ && level_.Citizens().SecurityScanUnlocked();
+    const auto* boss = device.type == DeviceType::BossJammer ? level_.Boss() : nullptr;
+    if (device.type == DeviceType::BossJammer && !boss)
+    {
+        return;
+    }
     Point p = Project(device.position.x, device.position.y);
-    if (p.x < -80 || p.x > r_.Width() + 80 || p.y < -80 || p.y > r_.Height() + 80)
+    const bool coverage =
+        securityScan
+        && (device.type == DeviceType::Camera || device.type == DeviceType::CombatRelay);
+    const float margin = coverage ? std::max(80.f, 280 * zoom_) : 80.f;
+    if (p.x < -margin || p.x > r_.Width() + margin || p.y < -margin || p.y > r_.Height() + margin)
     {
         return;
     }
     const bool powered = world_.Powered(device.key), selected = SameDevice(device, target_);
     Color color = powered ? Cyan.Emissive(2.5f) : Amber.Emissive(.8f);
     const auto& change = world_.Changes(device.key);
+    const bool special =
+        device.type == DeviceType::BossJammer || device.type == DeviceType::CombatRelay;
+    std::string detail;
     if (device.type == DeviceType::Camera)
     {
-        color = change.cameraOff ? Muted : powered ? Pink.Emissive(3) : Muted;
-        if (scan_ && powered && !change.cameraOff)
+        const bool reporting = world_.CameraReporting(device);
+        color = reporting ? Pink.Emissive(3) : Muted;
+        if (securityScan)
         {
-            r_.Triangle(p,
-                        Project(device.position.x + 125, device.position.y + 95),
-                        Project(device.position.x - 25, device.position.y + 140),
-                        Pink.Alpha(.055f));
+            detail = reporting ? "탐지 반경 155" : "보고 중단";
+            if (reporting)
+            {
+                WorldRing(device.position,
+                          float(World::CameraRange),
+                          Pink.Alpha(.45f),
+                          1,
+                          &device.key);
+            }
         }
         r_.Line(p, p + Point(0, -37 * zoom_), 3, Muted);
         r_.Rect(p.x - 8 * zoom_, p.y - 44 * zoom_, 17 * zoom_, 9 * zoom_, Color(.2f, .3f, .37f));
@@ -601,7 +693,31 @@ void Prototype::DrawDevice(const Device& device)
         r_.Rect(p.x - 6 * zoom_, p.y - 19 * zoom_, 12 * zoom_, 9 * zoom_, color);
         r_.Line(p + Point(-4, -5), p + Point(4, -5), 2, color);
     }
-    else
+    else if (special)
+    {
+        color = boss && boss->jammerRemaining > 0 ? Pink.Emissive(2)
+                : DeviceCooldown(device) > 0      ? Amber
+                                                  : Cyan.Emissive(2);
+        if (securityScan)
+        {
+            if (boss)
+            {
+                detail = "새 탄막·범위 공격 차단 · 5초";
+            }
+            else
+            {
+                WorldRing(device.position, LevelOne::CombatRelayRadius, Cyan.Alpha(.45f));
+                detail = "반경 220 / 정찰 정지 3초 · 장갑 피해 +25% 5초";
+            }
+        }
+        r_.Rect(p.x - 11 * zoom_,
+                p.y - 28 * zoom_,
+                22 * zoom_,
+                28 * zoom_,
+                Color(.14f, .21f, .28f));
+        r_.Rect(p.x - 7 * zoom_, p.y - 23 * zoom_, 14 * zoom_, 12 * zoom_, color);
+    }
+    else if (device.type == DeviceType::Building)
     {
         // Exterior lighting terminal; its indicator is separate from building illumination.
         color = !powered ? Muted : change.lightsOff ? Amber : Cyan;
@@ -614,13 +730,20 @@ void Prototype::DrawDevice(const Device& device)
         // Selection graphics are markers, not additional luminous surfaces.
         const Color marker = color.Emissive(0);
         r_.Ring(p, selected ? 18 : 11, 1, marker.Alpha(selected ? .95f : .45f));
-        if (selected)
+        if (selected || (special && scan_) || !detail.empty())
         {
             r_.Line(p + Point(0, -50), p + Point(0, -68), 1, marker);
-            const char* label = device.type == DeviceType::Power    ? "중계기"
-                                : device.type == DeviceType::Camera ? "카메라"
-                                                                    : "조명";
+            const std::string label = DeviceName(device.type);
             r_.Text(p.x - r_.TextWidth(label, 1.5f) / 2, p.y - 83, label, marker, 1.5f);
+            if (special)
+            {
+                const auto prompt = DevicePrompt(device);
+                r_.Text(p.x - r_.TextWidth(prompt, 1.f) / 2, p.y - 64, prompt, marker, 1.f);
+            }
+            if (!detail.empty())
+            {
+                r_.Text(p.x - r_.TextWidth(detail, 1.f) / 2, p.y - 101, detail, marker, 1.f);
+            }
         }
     }
 }
@@ -759,7 +882,6 @@ GameProfileState Prototype::ProfileState() const
     state.npcs = level_.Scene().Count<NpcActor>();
     state.wallet = citizens.credits;
     state.cargo = citizens.cargo;
-    state.insight = citizens.insight;
     state.story = citizens.story;
     state.wanted = citizens.wanted;
     state.trades = citizens.trades;

@@ -223,14 +223,61 @@ ActorView<const CombatNumberActor> LevelOne::Numbers() const
 
 const EnemyActor* LevelOne::Boss() const
 {
+    if (!bossSpawned_ || cleared_)
+    {
+        return nullptr;
+    }
     for (const auto& enemy : Enemies())
     {
-        if (enemy.kind == EnemyKind::Boss && enemy.health > 0)
+        if (enemy.kind == EnemyKind::Boss && enemy.health > 0 && scene_.IsActive(enemy.Id()))
         {
             return &enemy;
         }
     }
     return nullptr;
+}
+
+bool LevelOne::JamBoss()
+{
+    const auto* current = Boss();
+    if (Dead() || !current || current->jammerCooldown > 0)
+    {
+        return false;
+    }
+    auto& boss = *static_cast<EnemyActor*>(scene_.Find(current->Id()));
+    boss.jammerRemaining = EnemyActor::BossJamDuration;
+    boss.jammerCooldown = EnemyActor::BossJamCooldown;
+    return true;
+}
+
+bool LevelOne::ActivateCombatRelay(WorldPoint center)
+{
+    if (Dead() || combatRelayCooldown_ > 0)
+    {
+        return false;
+    }
+    bool affected = false;
+    for (auto& enemy : scene_.Actors<EnemyActor>())
+    {
+        if (enemy.kind == EnemyKind::Boss || enemy.health <= 0 || !scene_.IsActive(enemy.Id())
+            || Distance(center, enemy.WorldPosition()) > CombatRelayRadius)
+        {
+            continue;
+        }
+        enemy.droneHackRemaining = enemy.kind == EnemyKind::Scout ? EnemyActor::ScoutDisableDuration
+                                                                  : EnemyActor::ArmorBreachDuration;
+        affected = true;
+    }
+    if (affected)
+    {
+        combatRelayCooldown_ = CombatRelayReuse;
+    }
+    return affected;
+}
+
+float LevelOne::CombatRelayCooldown() const
+{
+    return combatRelayCooldown_;
 }
 
 void LevelOne::Update(float dt, World& world, int streamRadius)
@@ -246,6 +293,7 @@ void LevelOne::Update(float dt, World& world, int streamRadius)
         return;
     }
     world.RefreshColliders();
+    combatRelayCooldown_ = std::max(0.f, combatRelayCooldown_ - dt);
     scene_.Update(UpdatePhase::Player, dt, context);
     const auto player = Player().WorldPosition();
     world.Stream(player, streamRadius);

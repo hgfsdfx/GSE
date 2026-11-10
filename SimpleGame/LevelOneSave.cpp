@@ -143,6 +143,7 @@ bool LevelOne::Load(const std::filesystem::path& path, World& world)
         enemy.kind = static_cast<EnemyKind>(kind);
         if (enemy.kind == EnemyKind::Boss)
         {
+            enemy.jammerCooldown = EnemyActor::BossJamCooldown;
             enemy.arenaMinimum = {755, 755};
             enemy.arenaMaximum = {1170, 1170};
         }

@@ -69,6 +69,11 @@ class EnemyActor : public Actor
 
     EnemyActor();
     void Update(float dt, ActorUpdateContext& context) override;
+    float DamageTaken(float damage) const;
+    static constexpr float BossJamDuration = 5;
+    static constexpr float BossJamCooldown = 15;
+    static constexpr float ScoutDisableDuration = 3;
+    static constexpr float ArmorBreachDuration = 5;
     uint64_t persistentId = 0;
     ActorId npcThreat = 0;
     WorldPoint arenaMinimum;
@@ -76,6 +81,7 @@ class EnemyActor : public Actor
     EnemyKind kind = EnemyKind::Scout;
     float health = 28, maxHealth = 28, attackTimer = 1, pulseTimer = 5, spawnGrace = 1,
           hitFlash = 0;
+    float jammerRemaining = 0, jammerCooldown = 0, droneHackRemaining = 0;
 };
 
 class ProjectileActor : public Actor

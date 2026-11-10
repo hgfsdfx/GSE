@@ -44,15 +44,37 @@ namespace
     }
 } // namespace
 
-void Prototype::WorldRing(WorldPoint center, float radius, Color color, float width)
+void Prototype::WorldRing(WorldPoint center,
+                          float radius,
+                          Color color,
+                          float width,
+                          const ChunkKey* clip)
 {
+    auto pointAt = [&](double angle)
+    {
+        const double dx = std::cos(angle), dy = std::sin(angle);
+        double length = radius;
+        if (clip)
+        {
+            const double x = clip->x * World::ChunkSize;
+            const double y = clip->y * World::ChunkSize;
+            if (std::abs(dx) > 1e-9)
+            {
+                length = std::min(length, (x + (dx > 0 ? World::ChunkSize : 0) - center.x) / dx);
+            }
+            if (std::abs(dy) > 1e-9)
+            {
+                length = std::min(length, (y + (dy > 0 ? World::ChunkSize : 0) - center.y) / dy);
+            }
+        }
+        return Project(center.x + dx * length, center.y + dy * length);
+    };
+    auto previous = pointAt(0);
     for (int i = 0; i < 64; ++i)
     {
-        const double a = i * 6.2831853 / 64, b = (i + 1) * 6.2831853 / 64;
-        r_.Line(Project(center.x + std::cos(a) * radius, center.y + std::sin(a) * radius),
-                Project(center.x + std::cos(b) * radius, center.y + std::sin(b) * radius),
-                width,
-                color);
+        const auto next = pointAt((i + 1) * 6.2831853 / 64);
+        r_.Line(previous, next, width, color);
+        previous = next;
     }
 }
 
@@ -104,6 +126,7 @@ void Prototype::DrawEnemyActor(const EnemyActor& enemy)
         + Point(0,
                 -(boss ? 32.f : 18.f) + std::sin(time_ * 3 + float(enemy.persistentId % 50)) * 2);
     const Color color = enemy.hitFlash > 0                 ? White
+                        : enemy.droneHackRemaining > 0     ? Cyan
                         : boss                             ? Pink
                         : enemy.kind == EnemyKind::Armored ? Amber
                                                            : Pink;
@@ -138,7 +161,9 @@ void Prototype::DrawEnemyActor(const EnemyActor& enemy)
     else if (scan_)
     {
         const bool armored = enemy.kind == EnemyKind::Armored;
-        const std::string label = armored ? "장갑형" : "정찰형";
+        const std::string label = enemy.droneHackRemaining > 0
+                                      ? (armored ? "장갑 약화" : "기동 정지")
+                                      : (armored ? "장갑형" : "정찰형");
         r_.Text(p.x - r_.TextWidth(label, 1.1f) / 2, p.y - size - 25, label, color, 1.1f);
     }
     if (enemy.spawnGrace > 0)
@@ -427,14 +452,9 @@ void Prototype::DrawLevelHud()
     text(245, bottom + 49, "금색 / 무기 강화", Amber, 1.35f);
     text(465, bottom + 49, "초록 / 체력 회복", Green, 1.35f);
     text(29, bottom + 81, "+/- 확대·축소  K 저장 / 20초마다 자동 저장", Muted, 1.1f);
-    const std::string device =
-        target_.type == DeviceType::Camera ? "카메라"
-        : target_.type == DeviceType::Building
-            ? (world_.Changes(target_.key).lightsOff ? "조명 켜기" : "조명 끄기")
-            : "중계기";
     text(uw - 365,
          bottom + 48,
-         target_.valid ? "E / " + device : "가까운 아이템을 자동으로 끌어당깁니다",
+         target_.valid ? DevicePrompt(target_) : "가까운 아이템을 자동으로 끌어당깁니다",
          Muted,
          1.1f);
     bar(uw - 365,

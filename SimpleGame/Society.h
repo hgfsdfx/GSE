@@ -4,6 +4,8 @@
 #include <array>
 #include <deque>
 #include <iosfwd>
+#include <optional>
+#include <vector>
 
 enum class NpcJob
 {
@@ -83,6 +85,17 @@ class NpcActor : public Actor
     WorldPoint destination;
     std::array<WorldPoint, 5> route{};
     int routeStep = 5;
+
+    struct WantedPursuit
+    {
+        bool active = false, searching = false;
+        WorldPoint lastKnown;
+        float searchTime = 0, routeRetry = 0, stuckTime = 0;
+        std::vector<WorldPoint> route;
+        size_t routeStep = 0;
+    };
+
+    WantedPursuit pursuit;
 };
 
 // Bounded, persistent society. Actors belong to SceneGraph, never to streamed chunks.
@@ -129,9 +142,15 @@ class Society
     int NearbyTown(WorldPoint point, double range = TownSafeRadius) const;
     const NpcActor* NearestNpc(const SceneGraph& scene, WorldPoint point, double range) const;
     std::string Objective() const;
+
+    bool SecurityScanUnlocked() const
+    {
+        return story >= 4;
+    }
+
     const std::deque<std::string>& News() const;
     void Log(const std::string& message);
-    int credits = 100, cargo = 0, insight = 0;
+    int credits = 100, cargo = 0;
     float wanted = 0;
     bool pkEnabled = false;
     int story = 0;
@@ -145,6 +164,7 @@ class Society
 
     void Decide(NpcActor& npc, ActorUpdateContext& context);
     bool TryStartPlayerCombat(NpcActor& npc, ActorUpdateContext& context);
+    void UpdateWantedPursuit(NpcActor& npc, float dt, ActorUpdateContext& context);
     void InitializeHouses(SceneGraph& scene, ActorId root);
     void RefreshTownReports(SceneGraph& scene);
     void UpdateCommunication(float dt, ActorUpdateContext& context);
@@ -155,6 +175,7 @@ class Society
     void SetDestination(NpcActor& npc, WorldPoint point);
     bool Travel(NpcActor& npc, float dt, ActorUpdateContext& context);
     void Strike(NpcActor& attacker, NpcActor& victim, ActorUpdateContext& context);
+    void StrikePlayer(NpcActor& attacker, ActorUpdateContext& context);
     void Defeat(NpcActor& victim,
                 NpcActor* attacker,
                 ActorUpdateContext& context,
@@ -175,4 +196,5 @@ class Society
     float letterTimer_ = 0;
     uint64_t nextReport_ = 1;
     std::deque<std::string> news_;
+    std::optional<WorldPoint> cameraReport_;
 };

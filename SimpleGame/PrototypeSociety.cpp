@@ -201,7 +201,7 @@ void Prototype::DrawOpenWorldHud()
     text(425,
          21,
          "자금 " + std::to_string(citizens.credits) + "  부품 " + std::to_string(citizens.cargo)
-             + "  깨달음 " + std::to_string(citizens.insight),
+             + (citizens.SecurityScanUnlocked() ? "  보안 스캔 해금" : ""),
          Amber,
          1.25f);
     text(425,
@@ -222,7 +222,13 @@ void Prototype::DrawOpenWorldHud()
     rect(22, 111, 302, 200, Panel);
     text(36, 126, "패치의 의뢰 / 정전된 골목", Amber, 1.3f);
     text(36, 159, citizens.Objective(), White, 1.1f, 274);
-    text(36, 190, "중계기 (116,118) / 자료 (235,324)", Muted, 1.05f, 274);
+    text(36,
+         190,
+         citizens.SecurityScanUnlocked() ? "Tab / 장치 효과와 탐지 범위 확인"
+                                         : "보상 / 150 크레딧 · 경험치 35 · 보안 스캔",
+         Muted,
+         1.05f,
+         274);
     text(36,
          216,
          "7개 마을 / 편지 운송 " + std::to_string(citizens.LettersInTransit()) + "건",
@@ -340,7 +346,19 @@ void Prototype::DrawOpenWorldHud()
     }
     if (const auto boss = level_.Boss())
     {
-        text(344, 268, "감시자-01 / " + std::to_string(int(boss->health)) + " HP", Pink);
+        const bool jammed = boss->jammerRemaining > 0;
+        rect(344, 255, 365, jammed ? 64.f : 44.f, Panel);
+        text(358, 264, "WARDEN-01 / " + std::to_string(int(boss->health)) + " HP", Pink);
+        rect(358, 284, 337, 5, Muted);
+        rect(358, 284, 337 * std::clamp(boss->health / boss->maxHealth, 0.f, 1.f), 5, Pink);
+        if (jammed)
+        {
+            text(358,
+                 299,
+                 "공격 교란 " + std::to_string(int(std::ceil(boss->jammerRemaining))) + "초",
+                 Cyan,
+                 1.0f);
+        }
     }
     rect(22, h - 211, 515, 88, Panel);
     text(36,
@@ -382,6 +400,13 @@ void Prototype::DrawOpenWorldHud()
     if (hackProgress_ > 0)
     {
         rect(w / 2 - 100, h - 115, 200 * hackProgress_, 5, Cyan);
+    }
+    if (target_.valid
+        && (target_.type == DeviceType::BossJammer || target_.type == DeviceType::CombatRelay))
+    {
+        const float x = w / 2 - 125;
+        rect(x, h - 150, 250, 29, Panel);
+        text(x + 12, h - 144, DevicePrompt(target_), Cyan, 1.05f);
     }
     if (toastTime_ > 0)
     {

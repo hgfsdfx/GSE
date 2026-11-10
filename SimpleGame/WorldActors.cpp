@@ -55,6 +55,7 @@ Device DeviceActor::Description() const
 {
     auto value = device;
     value.position = WorldPosition();
+    value.valid = true;
     return value;
 }
 

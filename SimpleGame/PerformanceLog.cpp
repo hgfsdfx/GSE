@@ -678,7 +678,6 @@ void PerformanceLog::RecordFrame(Renderer& renderer,
     row.Add("npcs", state.npcs);
     row.Add("wallet", state.wallet);
     row.Add("cargo", state.cargo);
-    row.Add("insight", state.insight);
     row.Add("story", state.story);
     row.Add("wanted", state.wanted);
     row.Add("society_trades_total", state.trades);

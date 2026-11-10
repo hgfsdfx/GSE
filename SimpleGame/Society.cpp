@@ -279,7 +279,7 @@ std::string Society::Objective() const
     {
         return "접속 봉쇄 / C 전력 우회 후 은신처 G";
     }
-    return "조작 기록 확보 / 거래·성장·중앙 광장 보스에 도전";
+    return "조작 기록 확보 / Tab 보안 스캔 사용 가능";
 }
 
 void Society::Tick(float dt, ActorUpdateContext& context)
@@ -296,6 +296,10 @@ void Society::Tick(float dt, ActorUpdateContext& context)
             Log("경찰 접속 봉쇄 / C 전력 우회로 탈출 경로 확보");
         }
     }
+    const auto player = context.player.WorldPosition();
+    cameraReport_ = !context.player.stats.Dead() && context.world.CameraDetects(player)
+                        ? std::optional<WorldPoint>{player}
+                        : std::nullopt;
 }
 
 bool Society::AttackNpc(ActorUpdateContext& context, bool manual)
@@ -337,7 +341,10 @@ bool Society::AttackNpc(ActorUpdateContext& context, bool manual)
     victim->target = 0;
     victim->againstPlayer = true;
     victim->action = NpcAction::Raid;
-    SetDestination(*victim, point);
+    if (!victim->pursuit.active)
+    {
+        SetDestination(*victim, point);
+    }
     victim->think = .35f;
     if (!defending)
     {
@@ -425,9 +432,8 @@ void Society::Command(unsigned char key, ActorUpdateContext& context)
         {
             story = 4;
             credits = std::min(1000000, credits + 150);
-            insight = std::min(1000000, insight + 10);
             context.events.GainExperience(35);
-            context.events.Say("조작 기록 발견 / 테러 누명은 베일의 함정! 보수 150, 깨달음 10");
+            context.events.Say("조작 기록 발견 / 보수 150 · 경험치 35 · 보안 스캔 해금");
             Log("패치의 정전 의뢰 완료 / 녹스의 거래망이 열렸습니다");
         }
         else

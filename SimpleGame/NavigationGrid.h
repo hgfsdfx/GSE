@@ -14,6 +14,7 @@ class NavigationGrid
     WorldPoint CellCenter(int cell) const;
     bool ClearPath(const World& world, WorldPoint a, WorldPoint b) const;
     WorldPoint FollowFlow(WorldPoint from, WorldPoint player, const World& world) const;
+    std::vector<WorldPoint> FindRoute(WorldPoint from, WorldPoint goal, const World& world) const;
     void MoveActor(WorldPoint& point, WorldPoint target, float distance, const World& world);
 
     bool Reachable(int cell) const

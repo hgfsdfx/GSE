@@ -14,6 +14,11 @@ EnemyActor::EnemyActor()
     updatePhase = UpdatePhase::Enemy;
 }
 
+float EnemyActor::DamageTaken(float damage) const
+{
+    return kind == EnemyKind::Armored && droneHackRemaining > 0 ? damage * 1.25f : damage;
+}
+
 void EnemyActor::Update(float dt, ActorUpdateContext& context)
 {
     if (Society::InTownSafeZone(WorldPosition(), 24))
@@ -24,7 +29,17 @@ void EnemyActor::Update(float dt, ActorUpdateContext& context)
     }
     hitFlash = std::max(0.f, hitFlash - dt);
     spawnGrace = std::max(0.f, spawnGrace - dt);
-    if (health <= 0 || spawnGrace > 0 || context.player.stats.Dead())
+    const bool jammed = jammerRemaining > 0;
+    const bool disabled = kind == EnemyKind::Scout && droneHackRemaining > 0;
+    jammerRemaining = std::max(0.f, jammerRemaining - dt);
+    jammerCooldown = std::max(0.f, jammerCooldown - dt);
+    droneHackRemaining = std::max(0.f, droneHackRemaining - dt);
+    if (jammed && jammerRemaining <= 0)
+    {
+        attackTimer = std::max(attackTimer, 1.f);
+        pulseTimer = std::max(pulseTimer, 2.f);
+    }
+    if (health <= 0 || spawnGrace > 0 || disabled || context.player.stats.Dead())
     {
         return;
     }
@@ -75,9 +90,12 @@ void EnemyActor::Update(float dt, ActorUpdateContext& context)
         {
             moveOutsideTown(goal, (enraged ? 66.f : 48.f) * dt);
         }
-        attackTimer -= dt;
-        pulseTimer -= dt;
-        if (attackTimer <= 0 && Distance(position, player) < 650
+        if (!jammed)
+        {
+            attackTimer -= dt;
+            pulseTimer -= dt;
+        }
+        if (!jammed && attackTimer <= 0 && Distance(position, player) < 650
             && context.navigation.ClearPath(context.world, position, player))
         {
             const double angle = std::atan2(player.y - position.y, player.x - position.x);
@@ -95,7 +113,7 @@ void EnemyActor::Update(float dt, ActorUpdateContext& context)
             }
             attackTimer = enraged ? 2.1f : 3.1f;
         }
-        if (pulseTimer <= 0 && Distance(position, player) < 480)
+        if (!jammed && pulseTimer <= 0 && Distance(position, player) < 480)
         {
             context.scene.SpawnAt<PulseActor>(context.events.GameplayRoot(),
                                               player,

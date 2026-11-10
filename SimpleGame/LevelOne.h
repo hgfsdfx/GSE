@@ -48,6 +48,11 @@ class LevelOne : public GameplayEvents
     uint64_t Seed() const;
     WorldPoint BossArena() const;
     const EnemyActor* Boss() const;
+    bool JamBoss();
+    bool ActivateCombatRelay(WorldPoint center);
+    float CombatRelayCooldown() const;
+    static constexpr float CombatRelayRadius = 220;
+    static constexpr float CombatRelayReuse = 20;
     ActorView<const EnemyActor> Enemies() const;
     ActorView<const ProjectileActor> Projectiles() const;
     ActorView<const LootActor> Loot() const;
@@ -85,6 +90,7 @@ class LevelOne : public GameplayEvents
     uint64_t nextId_ = 1;
     float spawnTimer_ = EnemyRespawnInterval;
     float flowTimer_ = 0;
+    float combatRelayCooldown_ = 0;
     bool bossSpawned_ = false;
     bool cleared_ = false;
     bool saveBlocked_ = false;

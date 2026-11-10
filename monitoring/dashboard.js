@@ -69,6 +69,7 @@ function renderSummary() {
   $("activity").replaceChildren(
     node("span", "", `전리품 ${fmt(c.loot)}개`), node("span", "", `활성 청크 ${fmt(c.loadedChunks)}개`),
     node("span", "", `플레이어 자금 ${fmt(snapshot.player.credits)}`),
+    node("span", "", `보안 스캔 ${snapshot.player.securityScanUnlocked ? "해금" : "미해금"}`),
     node("span", "", `편지 도착 ${fmt(snapshot.society.lettersDelivered)} / 운송 중 ${fmt(snapshot.society.lettersInTransit)}`),
     node("span", "", `NPC 소문 전달 ${fmt(snapshot.society.rumorVisits)} / 이사 ${fmt(snapshot.society.migrations)}`));
   $("news").replaceChildren(...snapshot.news.map(text => node("li", "", text)));

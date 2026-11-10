@@ -112,7 +112,8 @@ namespace
             << "},\"player\":{\"health\":" << Number(level.Health())
             << ",\"maxHealth\":" << Number(level.MaxHealth()) << ",\"dead\":" << level.Dead()
             << ",\"level\":" << level.Level() << ",\"credits\":" << society.credits
-            << ",\"cargo\":" << society.cargo << ",\"insight\":" << society.insight
+            << ",\"cargo\":" << society.cargo
+            << ",\"securityScanUnlocked\":" << society.SecurityScanUnlocked()
             << ",\"wanted\":" << Number(society.wanted) << ",\"position\":";
         PointJson(out, level.Player().WorldPosition());
         out << "},\"society\":{\"trades\":" << society.trades << ",\"raids\":" << society.raids

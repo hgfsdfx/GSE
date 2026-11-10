@@ -48,9 +48,9 @@ namespace
 
 bool Society::Write(std::ostream& stream, const SceneGraph& scene) const
 {
-    stream << "SOCIETY 3\n"
-           << credits << ' ' << cargo << ' ' << insight << ' ' << wanted << ' ' << pkEnabled << ' '
-           << story << ' ' << escapeTime << ' ' << trades << ' ' << raids << ' ' << hunts << '\n'
+    stream << "SOCIETY 4\n"
+           << credits << ' ' << cargo << ' ' << wanted << ' ' << pkEnabled << ' ' << story << ' '
+           << escapeTime << ' ' << trades << ' ' << raids << ' ' << hunts << '\n'
            << societyTime_ << ' ' << nextReport_ << ' ' << letterTimer_ << ' ' << lettersSent << ' '
            << lettersDelivered << ' ' << rumorVisits << ' ' << migrations << '\n';
     for (int i = 0; i < TownCount; ++i)
@@ -78,14 +78,18 @@ bool Society::Write(std::ostream& stream, const SceneGraph& scene) const
         }
         const auto target = dynamic_cast<const NpcActor*>(scene.Find(npc.target));
         const auto p = npc.WorldPosition();
-        stream << npc.identity << ' ' << npc.home << ' ' << int(npc.job) << ' ' << int(npc.action)
-               << ' ' << p.x << ' ' << p.y << ' ' << npc.health << ' ' << npc.credits << ' '
-               << npc.cargo << ' ' << npc.insight << ' ' << npc.survivalWeight << ' '
-               << npc.wealthWeight << ' ' << npc.insightWeight << ' ' << npc.plunderWeight << ' '
-               << npc.notoriety << ' ' << npc.recovery << ' ' << npc.work << ' '
-               << npc.attackCooldown << ' ' << (target ? target->identity : 0) << ' '
-               << npc.againstPlayer << ' ' << npc.destinationTown << ' ' << npc.destination.x << ' '
-               << npc.destination.y << ' ' << npc.decisions << ' ' << npc.houseSlot << ' '
+        const bool pursuing = npc.pursuit.active;
+        const auto destination = pursuing ? npc.HomePosition() : npc.destination;
+        stream << npc.identity << ' ' << npc.home << ' ' << int(npc.job) << ' '
+               << int(pursuing ? NpcAction::Rest : npc.action) << ' ' << p.x << ' ' << p.y << ' '
+               << npc.health << ' ' << npc.credits << ' ' << npc.cargo << ' ' << npc.insight << ' '
+               << npc.survivalWeight << ' ' << npc.wealthWeight << ' ' << npc.insightWeight << ' '
+               << npc.plunderWeight << ' ' << npc.notoriety << ' ' << npc.recovery << ' '
+               << (pursuing ? 0 : npc.work) << ' ' << npc.attackCooldown << ' '
+               << (!pursuing && target ? target->identity : 0) << ' '
+               << (npc.againstPlayer && !pursuing) << ' '
+               << (pursuing ? npc.home : npc.destinationTown) << ' ' << destination.x << ' '
+               << destination.y << ' ' << npc.decisions << ' ' << npc.houseSlot << ' '
                << npc.migrationCooldown;
         WriteReports(stream, npc.reports);
     }
@@ -102,17 +106,26 @@ bool Society::Read(std::istream& stream, SceneGraph& scene, ActorId root)
 {
     std::string header;
     int version = 0, pk = 0;
-    if (!(stream >> header >> version >> credits >> cargo >> insight >> wanted >> pk >> story
-          >> escapeTime >> trades >> raids >> hunts)
-        || header != "SOCIETY" || version < 1 || version > 3 || credits < 0 || credits > 1000000
-        || cargo < 0 || cargo > 10000 || insight < 0 || insight > 1000000
-        || !InRange(wanted, 0, 100) || pk < 0 || pk > 1 || story < 0 || story > 4
-        || !InRange(escapeTime, 0, 75))
+    if (!(stream >> header >> version >> credits >> cargo) || header != "SOCIETY" || version < 1
+        || version > 4)
+    {
+        return false;
+    }
+    int legacyInsight = 0;
+    if (version <= 3
+        && (!(stream >> legacyInsight) || legacyInsight < 0 || legacyInsight > 1000000))
+    {
+        return false;
+    }
+    if (!(stream >> wanted >> pk >> story >> escapeTime >> trades >> raids >> hunts) || credits < 0
+        || credits > 1000000 || cargo < 0 || cargo > 10000 || !InRange(wanted, 0, 100) || pk < 0
+        || pk > 1 || story < 0 || story > 4 || !InRange(escapeTime, 0, 75))
     {
         return false;
     }
     pkEnabled = pk != 0;
-    if (version == 3)
+    const bool modernLayout = version >= 3;
+    if (modernLayout)
     {
         if (!(stream >> societyTime_ >> nextReport_ >> letterTimer_ >> lettersSent
               >> lettersDelivered >> rumorVisits >> migrations)
@@ -123,7 +136,7 @@ bool Society::Read(std::istream& stream, SceneGraph& scene, ActorId root)
             return false;
         }
     }
-    const int savedTowns = version == 3 ? TownCount : 3;
+    const int savedTowns = modernLayout ? TownCount : 3;
     const int savedPopulation = version == 1 ? 18 : version == 2 ? 36 : Population;
     for (int i = 0; i < TownCount; ++i)
     {
@@ -136,7 +149,7 @@ bool Society::Read(std::istream& stream, SceneGraph& scene, ActorId root)
             {
                 return false;
             }
-            if (version == 3 && !ReadReports(stream, town.reports, societyTime_, nextReport_))
+            if (modernLayout && !ReadReports(stream, town.reports, societyTime_, nextReport_))
             {
                 return false;
             }
@@ -158,13 +171,13 @@ bool Society::Read(std::istream& stream, SceneGraph& scene, ActorId root)
             || identity > savedPopulation || identities.count(identity) || home < 0
             || home >= savedTowns || (version < 3 && home != ((identity - 1) % 18) / 6)
             || job != (identity - 1) % 6 || action < 0
-            || action > int(version == 3 ? NpcAction::Relocate : NpcAction::Recover))
+            || action > int(modernLayout ? NpcAction::Relocate : NpcAction::Recover))
         {
             return false;
         }
         auto& npc = scene.Spawn<NpcActor>(root,
                                           identity,
-                                          version == 3 ? home : HomeTown(identity),
+                                          modernLayout ? home : HomeTown(identity),
                                           static_cast<NpcJob>(job));
         if (!(stream >> position.x >> position.y >> npc.health >> npc.credits >> npc.cargo
               >> npc.insight >> npc.survivalWeight >> npc.wealthWeight >> npc.insightWeight
@@ -189,7 +202,7 @@ bool Society::Read(std::istream& stream, SceneGraph& scene, ActorId root)
         npc.SetWorldPosition(position);
         npc.action = static_cast<NpcAction>(action);
         npc.againstPlayer = against != 0;
-        if (version == 3)
+        if (modernLayout)
         {
             if (!(stream >> npc.houseSlot >> npc.migrationCooldown) || npc.houseSlot < 0
                 || npc.houseSlot >= HousesPerTown || !InRange(npc.migrationCooldown, 0, 300)
@@ -209,6 +222,16 @@ bool Society::Read(std::istream& stream, SceneGraph& scene, ActorId root)
             npc.work = 0;
             target = 0;
         }
+        if (version == 3 && npc.job == NpcJob::Guard && npc.againstPlayer)
+        {
+            // A legacy row cannot distinguish a wanted chase from guard retaliation.
+            npc.againstPlayer = false;
+            npc.action = NpcAction::Rest;
+            npc.destinationTown = npc.home;
+            npc.destination = npc.HomePosition();
+            npc.work = 0;
+            target = 0;
+        }
         auto house = House(scene, npc.home, npc.houseSlot);
         if (!house || house->owner)
         {
@@ -218,7 +241,7 @@ bool Society::Read(std::istream& stream, SceneGraph& scene, ActorId root)
         const float work = npc.work;
         SetDestination(npc, npc.destination);
         npc.work = work;
-        npc.goalAssigned = version == 3;
+        npc.goalAssigned = modernLayout;
         identities[identity] = npc.Id();
         targets[npc.Id()] = target;
     }
@@ -240,7 +263,7 @@ bool Society::Read(std::istream& stream, SceneGraph& scene, ActorId root)
         auto npc = static_cast<NpcActor*>(scene.Find(entry.first));
         npc->target = entry.second ? identities.at(entry.second) : 0;
     }
-    if (version == 3)
+    if (modernLayout)
     {
         size_t letters = 0;
         if (!(stream >> letters) || letters > 128)
@@ -275,7 +298,7 @@ bool Society::Read(std::istream& stream, SceneGraph& scene, ActorId root)
             Respawn(npc, scene);
         }
     }
-    Log(version == 3 ? "7개 마을·주택·편지·소문·이사 진행 복원"
+    Log(modernLayout ? "7개 마을·주택·편지·소문·이사 진행 복원"
                      : "기존 주민 자산 유지 / 7개 마을·140명·개별 주택으로 확장");
     return bool(stream);
 }

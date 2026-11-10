@@ -72,11 +72,12 @@ void ProjectileActor::Update(float dt, ActorUpdateContext& context)
                     && Distance(position, enemy.WorldPosition())
                            < (enemy.kind == EnemyKind::Boss ? 29 : 15))
                 {
-                    enemy.health -= damage;
+                    const float appliedDamage = enemy.DamageTaken(damage);
+                    enemy.health -= appliedDamage;
                     enemy.hitFlash = .12f;
                     context.scene.SpawnAt<CombatNumberActor>(context.events.GameplayRoot(),
                                                              enemy.WorldPosition(),
-                                                             int(damage));
+                                                             int(appliedDamage));
                     if (enemy.health <= 0)
                     {
                         context.events.EnemyDefeated(enemy);

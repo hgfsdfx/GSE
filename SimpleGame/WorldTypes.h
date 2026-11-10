@@ -50,7 +50,9 @@ enum class DeviceType
 {
     Power,
     Camera,
-    Building
+    Building,
+    BossJammer,
+    CombatRelay
 };
 
 struct Device

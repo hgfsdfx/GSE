@@ -95,7 +95,7 @@ struct GameProfileState
     bool paused = false, scan = false, boss = false, cleared = false;
     int level = 1;
     size_t npcs = 0;
-    int wallet = 0, cargo = 0, insight = 0, story = 0;
+    int wallet = 0, cargo = 0, story = 0;
     float wanted = 0;
     uint64_t trades = 0, raids = 0, hunts = 0;
 };

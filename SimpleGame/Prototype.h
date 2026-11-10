@@ -56,7 +56,13 @@ class Prototype
     void DrawModelActor(const ModelActor& actor);
     void DrawTown(const TownActor& town);
     void DrawHouse(const HouseActor& house);
-    void WorldRing(WorldPoint center, float radius, Color color, float width = 1);
+    void WorldRing(WorldPoint center,
+                   float radius,
+                   Color color,
+                   float width = 1,
+                   const ChunkKey* clip = nullptr);
+    float DeviceCooldown(const Device& device) const;
+    std::string DevicePrompt(const Device& device) const;
     void Hack(const Device& target);
     void Notify(const std::string& message);
     int StreamRadius() const;

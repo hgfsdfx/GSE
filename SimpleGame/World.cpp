@@ -203,10 +203,6 @@ bool World::CanWalk(WorldPoint point) const
 
 std::vector<Device> World::Devices(const ChunkKey& key) const
 {
-    if (levelOne_ && key.x == 1 && key.y == 1)
-    {
-        return {};
-    }
     const auto chunk = chunks_.find(key);
     if (scene_ && chunk != chunks_.end() && chunk->second.actorRoot)
     {
@@ -222,28 +218,76 @@ std::vector<Device> World::Devices(const ChunkKey& key) const
         return result;
     }
     const double x = key.x * ChunkSize, y = key.y * ChunkSize;
-    return {{key, DeviceType::Power, {x + 116, y + 118}},
-            {key, DeviceType::Camera, {x + 346, y + 153}},
-            {key, DeviceType::Building, {x + 235, y + 324}}};
+    if (levelOne_ && key == ChunkKey{1, 1})
+    {
+        return {{key, DeviceType::BossJammer, {x + 320, y + 555}}};
+    }
+    std::vector<Device> result{{key, DeviceType::Power, {x + 116, y + 118}},
+                               {key, DeviceType::Camera, {x + 346, y + 153}},
+                               {key, DeviceType::Building, {x + 235, y + 324}}};
+    if (levelOne_ && key == ChunkKey{0, 1})
+    {
+        result.push_back({key, DeviceType::CombatRelay, {x + 116, y + 250}});
+    }
+    return result;
 }
 
-Device World::NearestDevice(WorldPoint point) const
+Device World::NearestDevice(WorldPoint point, bool bossJammerAvailable) const
 {
     Device best;
-    best.distance = 125;
-    for (const auto& entry : chunks_)
+    best.distance = HackRange;
+    const auto first = KeyAt({point.x - HackRange, point.y - HackRange});
+    const auto last = KeyAt({point.x + HackRange, point.y + HackRange});
+    for (auto x = first.x; x <= last.x; ++x)
     {
-        for (auto device : Devices(entry.first))
+        for (auto y = first.y; y <= last.y; ++y)
         {
-            device.distance = std::hypot(device.position.x - point.x, device.position.y - point.y);
-            if (device.distance < best.distance)
+            const ChunkKey key{x, y};
+            if (chunks_.count(key) == 0)
             {
-                best = device;
-                best.valid = true;
+                continue;
+            }
+            for (auto device : Devices(key))
+            {
+                if (device.type == DeviceType::BossJammer && !bossJammerAvailable)
+                {
+                    continue;
+                }
+                device.distance =
+                    std::hypot(device.position.x - point.x, device.position.y - point.y);
+                if (device.distance < best.distance)
+                {
+                    best = device;
+                    best.valid = true;
+                }
             }
         }
     }
     return best;
+}
+
+bool World::CameraReporting(const Device& device) const
+{
+    return device.type == DeviceType::Camera && Powered(device.key)
+           && !Changes(device.key).cameraOff;
+}
+
+bool World::CameraDetects(WorldPoint point) const
+{
+    const auto key = KeyAt(point);
+    if (!Powered(key) || Changes(key).cameraOff)
+    {
+        return false;
+    }
+    for (const auto& device : Devices(key))
+    {
+        if (CameraReporting(device)
+            && std::hypot(device.position.x - point.x, device.position.y - point.y) < CameraRange)
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 int World::Credits() const
