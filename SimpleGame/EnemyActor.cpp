@@ -39,7 +39,7 @@ void EnemyActor::Update(float dt, ActorUpdateContext& context)
         attackTimer = std::max(attackTimer, 1.f);
         pulseTimer = std::max(pulseTimer, 2.f);
     }
-    if (health <= 0 || spawnGrace > 0 || disabled || context.player.stats.Dead())
+    if (health <= 0 || spawnGrace > 0 || disabled)
     {
         return;
     }
@@ -54,15 +54,48 @@ void EnemyActor::Update(float dt, ActorUpdateContext& context)
             position = next;
         }
     };
-    if (kind != EnemyKind::Boss && npcThreat)
+    if (kind != EnemyKind::Boss)
     {
-        const auto npc = dynamic_cast<NpcActor*>(context.scene.Find(npcThreat));
-        if (npc && npc->health > 0 && !Society::InTownSafeZone(npc->WorldPosition())
-            && Distance(position, npc->WorldPosition()) < 450)
+        auto npc = dynamic_cast<NpcActor*>(context.scene.Find(npcThreat));
+        if (!npc || npc->health <= 0 || !context.scene.IsActive(npc->Id())
+            || Society::InTownSafeZone(npc->WorldPosition())
+            || Distance(position, npc->WorldPosition()) >= 450)
+        {
+            npc = nullptr;
+            npcThreat = 0;
+        }
+        if (!npc)
+        {
+            // Retaliation keeps priority; otherwise engage the nearest visible target.
+            double nearest = context.player.stats.Dead() || Society::InTownSafeZone(player)
+                                 ? 450.0
+                                 : std::min(450.0, Distance(position, player));
+            for (auto& candidate : context.scene.Actors<NpcActor>())
+            {
+                const auto target = candidate.WorldPosition();
+                const double distance = Distance(position, target);
+                if (candidate.health <= 0 || !context.scene.IsActive(candidate.Id())
+                    || distance >= nearest || Society::InTownSafeZone(target)
+                    || Society::BlocksMonsterTravel(position, target, 24)
+                    || !context.navigation.ClearPath(context.world, position, target))
+                {
+                    continue;
+                }
+                npc = &candidate;
+                nearest = distance;
+            }
+            if (npc)
+            {
+                npcThreat = npc->Id();
+            }
+        }
+        if (npc)
         {
             moveOutsideTown(npc->WorldPosition(), 65.f * dt);
             attackTimer -= dt;
-            if (Distance(position, npc->WorldPosition()) < 24 && attackTimer <= 0)
+            if (Distance(position, npc->WorldPosition()) < 24 && attackTimer <= 0
+                && !Society::BlocksMonsterTravel(position, npc->WorldPosition())
+                && context.navigation.ClearPath(context.world, position, npc->WorldPosition()))
             {
                 npc->health = std::max(0.f, npc->health - 10);
                 npc->flash = .15f;
@@ -75,9 +108,8 @@ void EnemyActor::Update(float dt, ActorUpdateContext& context)
             SetWorldPosition(position);
             return;
         }
-        npcThreat = 0;
     }
-    if (Society::InTownSafeZone(player))
+    if (context.player.stats.Dead() || Society::InTownSafeZone(player))
     {
         return;
     }
