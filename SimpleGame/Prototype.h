@@ -18,6 +18,8 @@ class Prototype
     void Draw();
     void Key(unsigned char key, bool down);
     void ReleaseKeys();
+    void SelectNpcAt(Point screen);
+    void ClearNpcTarget();
     bool Save();
     GameProfileState ProfileState() const;
 
@@ -93,6 +95,13 @@ class Prototype
     };
 
     std::map<ChunkKey, std::vector<DepthBuilding>> depthBuildings_;
+
+    struct HudHitRegion
+    {
+        float x, y, width, height;
+    };
+
+    std::vector<HudHitRegion> hudHitRegions_;
     std::array<bool, 256> keys_{};
     Device target_, hacking_;
     float time_ = 0, zoom_ = 1.8f, hackProgress_ = 0, trace_ = 0, lockdown_ = 0;

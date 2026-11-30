@@ -53,6 +53,8 @@ class PlayerActor : public Actor
     WorldPoint input;
     bool running = false;
     bool npcAttackRequested = false;
+    ActorId npcAttackTarget = 0;
+    uint64_t npcAttackTargetLife = 0;
 };
 
 class SmartphoneActor : public Actor
@@ -95,6 +97,9 @@ class ProjectileActor : public Actor
     uint64_t targetId;
     float damage, distanceLeft;
     bool hostile;
+    // NPC ownership is separate from hostility: NPC fire can target players or monsters.
+    ActorId sourceNpc = 0;
+    uint64_t sourceNpcLife = 0;
     // Set only for player shots aimed at an NPC, separate from enemy persistent IDs.
     ActorId targetNpc = 0;
     uint64_t targetNpcLife = 0;

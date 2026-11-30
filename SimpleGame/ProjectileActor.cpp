@@ -26,11 +26,23 @@ ProjectileActor::ProjectileActor(WorldPoint directionValue,
 
 void ProjectileActor::Update(float dt, ActorUpdateContext& context)
 {
-    if (context.player.stats.Dead())
+    if (context.player.stats.Dead() && (!sourceNpc || hostile))
     {
+        Destroy();
         return;
     }
     auto position = WorldPosition();
+    NpcActor* source = nullptr;
+    if (sourceNpc)
+    {
+        source = dynamic_cast<NpcActor*>(context.scene.Find(sourceNpc));
+        if (!source || source->health <= 0 || !context.scene.IsActive(sourceNpc)
+            || source->combatLife != sourceNpcLife)
+        {
+            Destroy();
+            return;
+        }
+    }
     NpcActor* npc = nullptr;
     if (targetNpc)
     {
@@ -45,16 +57,25 @@ void ProjectileActor::Update(float dt, ActorUpdateContext& context)
     }
     else if (!hostile)
     {
+        bool found = false;
         for (const auto& enemy : context.scene.Actors<EnemyActor>())
         {
-            if (enemy.persistentId == targetId && enemy.health > 0)
+            if (enemy.persistentId == targetId && enemy.health > 0
+                && context.scene.IsActive(enemy.Id()))
             {
                 direction = Direction(position, enemy.WorldPosition());
+                found = true;
                 break;
             }
         }
+        if (source && !found)
+        {
+            Destroy();
+            return;
+        }
     }
-    const float travel = std::min(distanceLeft, (hostile ? 185.f : 620.f) * dt);
+    const float speed = source ? 360.f : (hostile ? 185.f : 620.f);
+    const float travel = std::min(distanceLeft, speed * dt);
     const int steps = std::max(1, int(std::ceil(travel / 4)));
     for (int i = 0; i < steps && distanceLeft > 0 && !PendingDestroy(); ++i)
     {
@@ -63,7 +84,7 @@ void ProjectileActor::Update(float dt, ActorUpdateContext& context)
         position.y += direction.y * travel / steps;
         distanceLeft -= travel / steps;
         if (!context.world.CanWalk(position)
-            || (hostile && Society::BlocksMonsterTravel(previous, position)))
+            || (hostile && !source && Society::BlocksMonsterTravel(previous, position)))
         {
             distanceLeft = 0;
             break;
@@ -72,7 +93,14 @@ void ProjectileActor::Update(float dt, ActorUpdateContext& context)
         {
             if (Distance(position, context.player.WorldPosition()) < 12)
             {
-                context.events.Hurt(damage, context.player.WorldPosition());
+                if (source)
+                {
+                    context.society.HitPlayerByNpc(*source, damage, context);
+                }
+                else
+                {
+                    context.events.Hurt(damage, context.player.WorldPosition());
+                }
                 distanceLeft = 0;
             }
         }
@@ -90,9 +118,17 @@ void ProjectileActor::Update(float dt, ActorUpdateContext& context)
             for (auto& enemy : context.scene.Actors<EnemyActor>())
             {
                 if (context.scene.IsActive(enemy.Id()) && enemy.health > 0 && enemy.spawnGrace <= 0
+                    && (!source
+                        || (enemy.persistentId == targetId && enemy.kind != EnemyKind::Boss))
                     && Distance(position, enemy.WorldPosition())
                            < (enemy.kind == EnemyKind::Boss ? 29 : 15))
                 {
+                    if (source)
+                    {
+                        context.society.HitMonsterByNpc(*source, enemy, damage, context);
+                        distanceLeft = 0;
+                        break;
+                    }
                     const float appliedDamage = enemy.DamageTaken(damage);
                     enemy.health -= appliedDamage;
                     enemy.hitFlash = .12f;

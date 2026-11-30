@@ -130,6 +130,7 @@ void Prototype::ReleaseKeys()
     keys_.fill(false);
     hackProgress_ = 0;
     level_.Player().npcAttackRequested = false;
+    ClearNpcTarget();
 }
 
 void Prototype::Key(unsigned char key, bool down)

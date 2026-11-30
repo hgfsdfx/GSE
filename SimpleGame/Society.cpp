@@ -316,8 +316,11 @@ bool Society::AttackNpc(ActorUpdateContext& context, bool manual)
     for (auto& npc : context.scene.Actors<NpcActor>())
     {
         const bool hostile = npc.againstPlayer && npc.action == NpcAction::Raid;
+        const bool selected =
+            player.npcAttackTarget == npc.Id() && player.npcAttackTargetLife == npc.combatLife;
         if (npc.health <= 0 || !context.scene.IsActive(npc.Id())
-            || (!hostile && !(manual && pkEnabled)))
+            || (player.npcAttackTarget && !selected)
+            || (!hostile && !selected && !(manual && pkEnabled)))
         {
             continue;
         }
@@ -351,6 +354,29 @@ bool Society::AttackNpc(ActorUpdateContext& context, bool manual)
     return true;
 }
 
+void Society::AlertNearbyNpcs(const NpcActor& victim, ActorUpdateContext& context)
+{
+    constexpr double alarmRadius = 320;
+    for (auto& npc : context.scene.Actors<NpcActor>())
+    {
+        if (npc.Id() == victim.Id() || npc.health <= 0 || !context.scene.IsActive(npc.Id())
+            || Distance(npc.WorldPosition(), victim.WorldPosition()) > alarmRadius
+            || (npc.againstPlayer && npc.action == NpcAction::Raid && !npc.pursuit.active)
+            || !context.navigation.ClearPath(context.world,
+                                             npc.WorldPosition(),
+                                             victim.WorldPosition()))
+        {
+            continue;
+        }
+        npc.target = 0;
+        npc.againstPlayer = true;
+        npc.action = NpcAction::Raid;
+        npc.pursuit = {};
+        SetDestination(npc, context.player.WorldPosition());
+        npc.think = .35f;
+    }
+}
+
 void Society::HitNpcByPlayer(NpcActor& victim,
                              float damage,
                              bool selfDefense,
@@ -369,10 +395,8 @@ void Society::HitNpcByPlayer(NpcActor& victim,
     victim.target = 0;
     victim.againstPlayer = true;
     victim.action = NpcAction::Raid;
-    if (!victim.pursuit.active)
-    {
-        SetDestination(victim, context.player.WorldPosition());
-    }
+    victim.pursuit = {};
+    SetDestination(victim, context.player.WorldPosition());
     victim.think = .35f;
     if (!defending)
     {
@@ -381,6 +405,8 @@ void Society::HitNpcByPlayer(NpcActor& victim,
     context.scene.SpawnAt<CombatNumberActor>(context.events.GameplayRoot(),
                                              victim.WorldPosition(),
                                              int(appliedDamage));
+    // Notify witnesses before Defeat can immediately respawn the victim elsewhere.
+    AlertNearbyNpcs(victim, context);
     if (victim.health <= 0)
     {
         Defeat(victim, nullptr, context, true, defending);

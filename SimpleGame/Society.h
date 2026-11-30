@@ -135,6 +135,11 @@ class Society
     void NpcDefeated(NpcActor& npc, ActorUpdateContext& context);
     void Command(unsigned char key, ActorUpdateContext& context);
     bool AttackNpc(ActorUpdateContext& context, bool manual);
+    void HitPlayerByNpc(NpcActor& attacker, float damage, ActorUpdateContext& context);
+    void HitMonsterByNpc(NpcActor& attacker,
+                         EnemyActor& enemy,
+                         float damage,
+                         ActorUpdateContext& context);
     void HitNpcByPlayer(NpcActor& victim,
                         float damage,
                         bool selfDefense,
@@ -180,6 +185,7 @@ class Society
     void CompleteRelocation(NpcActor& npc, ActorUpdateContext& context);
     void Respawn(NpcActor& npc, SceneGraph& scene);
     void SetDestination(NpcActor& npc, WorldPoint point);
+    void AlertNearbyNpcs(const NpcActor& victim, ActorUpdateContext& context);
     bool Travel(NpcActor& npc, float dt, ActorUpdateContext& context);
     void Strike(NpcActor& attacker, NpcActor& victim, ActorUpdateContext& context);
     void StrikePlayer(NpcActor& attacker, ActorUpdateContext& context);

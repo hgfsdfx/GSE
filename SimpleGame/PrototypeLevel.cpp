@@ -208,7 +208,8 @@ void Prototype::DrawProjectileActor(const ProjectileActor& shot)
     const Point tail = Project(shot.WorldPosition().x - shot.direction.x * 14,
                                shot.WorldPosition().y - shot.direction.y * 14,
                                20);
-    const Color color = shot.hostile ? Pink : Cyan;
+    const Color color =
+        shot.sourceNpc ? (shot.hostile ? Amber : Green) : (shot.hostile ? Pink : Cyan);
     r_.Line(tail, p, shot.hostile ? 3.f : 2.f, color.Emissive(3));
     r_.Quad(p + Point(0, -4),
             p + Point(4, 0),

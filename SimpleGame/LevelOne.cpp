@@ -291,6 +291,8 @@ void LevelOne::Update(float dt, World& world, int streamRadius)
         const CpuProfileScope profile(CpuMetric::NpcSimulation);
         society_.Tick(dt, context);
         scene_.Update(UpdatePhase::Npc, dt, context);
+        // NPC hunting continues after player death; advance and retire its shots too.
+        scene_.Update(UpdatePhase::Projectile, dt, context);
         scene_.FlushDestroyed();
         return;
     }

@@ -18,6 +18,16 @@ void PlayerActor::Update(float dt, ActorUpdateContext& context)
 {
     stats.invulnerability_ = std::max(0.f, stats.invulnerability_ - dt);
     stats.fireTimer_ = std::max(0.f, stats.fireTimer_ - dt);
+    if (npcAttackTarget)
+    {
+        const auto* target = dynamic_cast<NpcActor*>(context.scene.Find(npcAttackTarget));
+        if (stats.Dead() || !target || !context.scene.IsActive(npcAttackTarget)
+            || target->health <= 0 || target->combatLife != npcAttackTargetLife)
+        {
+            npcAttackTarget = 0;
+            npcAttackTargetLife = 0;
+        }
+    }
     const double length = std::hypot(input.x, input.y);
     if (length <= 0 || stats.Dead())
     {
@@ -50,6 +60,11 @@ void SmartphoneActor::Update(float, ActorUpdateContext& context)
     auto& stats = owner->stats;
     if (stats.fireTimer_ > 0 || stats.Dead())
     {
+        return;
+    }
+    if (owner->npcAttackTarget)
+    {
+        context.society.AttackNpc(context, false);
         return;
     }
     if (owner->npcAttackRequested)

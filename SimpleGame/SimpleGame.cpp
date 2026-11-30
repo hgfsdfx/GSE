@@ -148,6 +148,31 @@ namespace
         }
     }
 
+    void MouseButton(GLFWwindow* handle, int button, int action, int)
+    {
+        if (action != GLFW_PRESS || !focused || iconified || !game || !renderer)
+        {
+            return;
+        }
+        if (button == GLFW_MOUSE_BUTTON_RIGHT)
+        {
+            game->ClearNpcTarget();
+        }
+        else if (button == GLFW_MOUSE_BUTTON_LEFT)
+        {
+            double x = 0, y = 0;
+            int width = 0, height = 0;
+            glfwGetCursorPos(handle, &x, &y);
+            glfwGetWindowSize(handle, &width, &height);
+            if (width > 0 && height > 0)
+            {
+                // GLFW cursor positions use window units, not high-DPI framebuffer pixels.
+                game->SelectNpcAt(Point(float(x * renderer->Width() / width),
+                                        float(y * renderer->Height() / height)));
+            }
+        }
+    }
+
     void Focus(GLFWwindow*, int value)
     {
         focused = value == GLFW_TRUE;
@@ -234,10 +259,12 @@ namespace
         game = std::make_unique<Prototype>(*renderer, savePath);
         glfwSetFramebufferSizeCallback(window, Resize);
         glfwSetKeyCallback(window, Key);
+        glfwSetMouseButtonCallback(window, MouseButton);
         glfwSetWindowFocusCallback(window, Focus);
         glfwSetWindowIconifyCallback(window, Iconify);
         std::cout << "나이트 프로토콜 - 녹스\nWASD 이동 | Space 달리기 | 스마트폰 자동 발사\n"
                   << "Tab 사거리·스캔 | E 길게 눌러 해킹 | 패배·완료 후 R 다시 시작\n"
+                  << "좌클릭 NPC 공격 지정 | 우클릭·빈 공간 클릭 취소 | 명중 시 주변 주민 반격\n"
                   << "+/- 확대·축소 | K 저장 | P 일시정지 | Esc 저장 후 종료\n"
                   << "O 후처리 | B 블룸 | V 비네트 | F 가장자리 흐림 | [ ] 노출\n"
                   << ", . 블룸 강도 | 1 2 비네트 강도 | 3 4 가장자리 흐림 강도\n"

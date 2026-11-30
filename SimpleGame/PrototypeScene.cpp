@@ -2,6 +2,97 @@
 #include "Prototype.h"
 #include <algorithm>
 
+void Prototype::ClearNpcTarget()
+{
+    auto& player = level_.Player();
+    player.npcAttackTarget = 0;
+    player.npcAttackTargetLife = 0;
+    player.npcAttackRequested = false;
+}
+
+void Prototype::SelectNpcAt(Point screen)
+{
+    if (paused_ || level_.Player().stats.Dead() || screen.x < 0 || screen.y < 0
+        || screen.x >= r_.Width() || screen.y >= r_.Height())
+    {
+        return;
+    }
+    for (const auto& region : hudHitRegions_)
+    {
+        if (screen.x >= region.x && screen.x <= region.x + region.width && screen.y >= region.y
+            && screen.y <= region.y + region.height)
+        {
+            return;
+        }
+    }
+    const auto& scene = level_.Scene();
+    const NpcActor* selected = nullptr;
+    double selectedDepth = 0;
+    for (const auto& npc : scene.Actors<NpcActor>())
+    {
+        if (!scene.IsActive(npc.Id()) || !scene.IsVisible(npc.Id()) || npc.health <= 0)
+        {
+            continue;
+        }
+        const auto position = npc.WorldPosition();
+        const auto feet = Project(position.x, position.y);
+        const double depth = ActorDepth(npc);
+        if (screen.x >= feet.x - 18 * zoom_ && screen.x <= feet.x + 18 * zoom_
+            && screen.y >= feet.y - 52 * zoom_ && screen.y <= feet.y + 4 * zoom_
+            && (!selected || depth > selectedDepth))
+        {
+            selected = &npc;
+            selectedDepth = depth;
+        }
+    }
+    // Match the building silhouettes used by the isometric renderer, so hidden NPCs
+    // cannot be selected through a foreground roof or wall.
+    if (selected)
+    {
+        auto inside = [&](const std::array<Point, 4>& polygon)
+        {
+            bool positive = false, negative = false;
+            for (size_t i = 0; i < polygon.size(); ++i)
+            {
+                const auto a = polygon[i], b = polygon[(i + 1) % polygon.size()];
+                const float cross = (b.x - a.x) * (screen.y - a.y) - (b.y - a.y) * (screen.x - a.x);
+                positive = positive || cross > 0;
+                negative = negative || cross < 0;
+            }
+            return !(positive && negative);
+        };
+        for (const auto& building : scene.Actors<BuildingActor>())
+        {
+            if (!scene.IsActive(building.Id()) || !scene.IsVisible(building.Id())
+                || ActorDepth(building) <= selectedDepth)
+            {
+                continue;
+            }
+            const auto b = building.Geometry();
+            const auto a = Project(b.x, b.y, b.height);
+            const auto c = Project(b.x + b.width, b.y, b.height);
+            const auto d = Project(b.x + b.width, b.y + b.depth, b.height);
+            const auto e = Project(b.x, b.y + b.depth, b.height);
+            const auto f = Project(b.x + b.width, b.y);
+            const auto g = Project(b.x + b.width, b.y + b.depth);
+            const auto h = Project(b.x, b.y + b.depth);
+            if (inside({a, c, d, e}) || inside({c, f, g, d}) || inside({e, d, g, h}))
+            {
+                selected = nullptr;
+                break;
+            }
+        }
+    }
+    ClearNpcTarget();
+    if (selected)
+    {
+        auto& player = level_.Player();
+        player.npcAttackTarget = selected->Id();
+        player.npcAttackTargetLife = selected->combatLife;
+        Notify(selected->Name() + " 공격 지정 / 사거리·시야 확보 시 발사 / 우클릭 취소");
+    }
+}
+
 void Prototype::BindActorRenderers()
 {
     actorRenderer_.Register<ModelActor>(

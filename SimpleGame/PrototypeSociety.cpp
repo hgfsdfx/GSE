@@ -36,6 +36,13 @@ void Prototype::DrawNpc(const NpcActor& npc)
         return;
     }
     r_.Circle(p, 10 * zoom_, Color(0, 0, 0, .45f), 12);
+    const auto& player = level_.Player();
+    const bool selected =
+        player.npcAttackTarget == npc.Id() && player.npcAttackTargetLife == npc.combatLife;
+    if (selected)
+    {
+        r_.Ring(p, 17 * zoom_, 2, Pink.Emissive(2));
+    }
     const char* presets[] =
         {"hunter_01", "hunter_01", "hacker_01", "merchant_01", "seeker_01", "guard_01"};
     const auto* model =
@@ -53,9 +60,10 @@ void Prototype::DrawNpc(const NpcActor& npc)
     }
     r_.Rect(torso.x - 16, torso.y - 19, 32, 3, Muted);
     r_.Rect(torso.x - 16, torso.y - 19, 32 * npc.health / npc.MaxHealth(), 3, color);
-    if (scan_ || npc.identity == 4)
+    if (scan_ || npc.identity == 4 || selected)
     {
-        const auto label = npc.Name() + " / " + Society::ActionName(npc.action);
+        const auto label = (selected ? std::string("공격 대상 / ") : std::string()) + npc.Name()
+                           + " / " + Society::ActionName(npc.action);
         r_.Text(torso.x - r_.TextWidth(label, .9f) / 2, torso.y - 36, label, color, .9f);
     }
 }
@@ -166,12 +174,14 @@ void Prototype::DrawHouse(const HouseActor& house)
 
 void Prototype::DrawOpenWorldHud()
 {
+    hudHitRegions_.clear();
     const float ui = std::min(1.f, std::min(r_.Width() / 1120.f, r_.Height() / 680.f));
     const float w = r_.Width() / ui, h = r_.Height() / ui;
     const auto& citizens = level_.Citizens();
     const auto player = level_.Player().WorldPosition();
     auto rect = [&](float x, float y, float width, float height, Color color)
     {
+        hudHitRegions_.push_back({x * ui, y * ui, width * ui, height * ui});
         r_.Rect(x * ui, y * ui, width * ui, height * ui, color);
     };
     auto text = [&](float x,
@@ -379,7 +389,12 @@ void Prototype::DrawOpenWorldHud()
     }
     rect(0, h - 102, w, 102, Panel);
     text(25, h - 89, "WASD 이동 / Space 달리기 / E 길게 해킹 / G 의뢰 / C 전력 우회", White, 1.15f);
-    text(25, h - 60, "T 회복 / I 구매 / Y 판매 / U 강화 / J 선제 PK / H 공격·반격", Cyan, 1.15f);
+    text(25,
+         h - 60,
+         "좌클릭 NPC 공격 / 우클릭 취소 / T 회복 / I 구매 / Y 판매 / U 강화 / J PK / H 반격",
+         Cyan,
+         1.15f,
+         w - 310);
     text(
         25,
         h - 29,

@@ -463,9 +463,24 @@ void Society::StrikePlayer(NpcActor& attacker, ActorUpdateContext& context)
     {
         return;
     }
-    const float previousHealth = context.player.stats.Health();
-    context.events.Hurt(10, context.player.WorldPosition());
+    const auto position = attacker.WorldPosition();
+    auto& shot = context.scene.SpawnAt<ProjectileActor>(
+        context.events.GameplayRoot(),
+        position,
+        GameMath::Direction(position, context.player.WorldPosition()),
+        0,
+        10.f,
+        220.f,
+        true);
+    shot.sourceNpc = attacker.Id();
+    shot.sourceNpcLife = attacker.combatLife;
     attacker.attackCooldown = 1;
+}
+
+void Society::HitPlayerByNpc(NpcActor& attacker, float damage, ActorUpdateContext& context)
+{
+    const float previousHealth = context.player.stats.Health();
+    context.events.Hurt(damage, context.player.WorldPosition());
     if (attacker.job != NpcJob::Guard)
     {
         attacker.notoriety = std::min(100.f, attacker.notoriety + 6);
@@ -502,12 +517,28 @@ void Society::AttackMonster(NpcActor& npc, ActorUpdateContext& context)
     {
         return;
     }
-    auto& enemy = *closest;
-    const float damage = enemy.DamageTaken(18 + std::min(20.f, npc.insight * .1f));
+    auto& shot = context.scene.SpawnAt<ProjectileActor>(
+        context.events.GameplayRoot(),
+        npc.WorldPosition(),
+        GameMath::Direction(npc.WorldPosition(), closest->WorldPosition()),
+        closest->persistentId,
+        18 + std::min(20.f, npc.insight * .1f),
+        240.f,
+        false);
+    shot.sourceNpc = npc.Id();
+    shot.sourceNpcLife = npc.combatLife;
+    npc.attackCooldown = 1;
+}
+
+void Society::HitMonsterByNpc(NpcActor& npc,
+                              EnemyActor& enemy,
+                              float rawDamage,
+                              ActorUpdateContext& context)
+{
+    const float damage = enemy.DamageTaken(rawDamage);
     enemy.health -= damage;
     enemy.hitFlash = .15f;
     enemy.npcThreat = npc.Id();
-    npc.attackCooldown = 1;
     context.scene.SpawnAt<CombatNumberActor>(context.events.GameplayRoot(),
                                              enemy.WorldPosition(),
                                              int(damage));
@@ -568,8 +599,6 @@ void Society::UpdateNpc(NpcActor& npc, float dt, ActorUpdateContext& context)
                                                  : victim && victim->health > 0
                                                        && context.scene.IsActive(victim->Id());
         if (!hasVictim || npc.health < npc.MaxHealth() * .25f
-            || (npc.againstPlayer && npc.job == NpcJob::Guard && wanted < 25
-                && Distance(npc.WorldPosition(), context.player.WorldPosition()) > 250)
             || (npc.againstPlayer
                 && Distance(npc.WorldPosition(), context.player.WorldPosition()) > 1400))
         {
