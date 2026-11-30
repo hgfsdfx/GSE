@@ -3,6 +3,12 @@
 #include "GameMath.h"
 using GameMath::Distance;
 
+double LevelOne::EnemySpawnRadius(WorldPoint player) const
+{
+    // Town centers are farther from wilderness than the normal encounter radius.
+    return Society::InTownSafeZone(player) ? Society::TownSafeRadius + 470.0 : 470.0;
+}
+
 void LevelOne::PopulateEnemies(const World& world, WorldPoint player)
 {
     if (Dead())
@@ -12,6 +18,7 @@ void LevelOne::PopulateEnemies(const World& world, WorldPoint player)
     const bool hasBoss = Boss() != nullptr;
     const size_t minimum = hasBoss ? 3 : 6;
     const size_t limit = hasBoss ? BossEnemyLimit : EnemyLimit;
+    const double spawnRadius = EnemySpawnRadius(player);
     std::vector<WorldPoint> occupied;
     size_t nearbyCount = 0;
     size_t regularCount = 0;
@@ -20,7 +27,7 @@ void LevelOne::PopulateEnemies(const World& world, WorldPoint player)
         const double distance = Distance(enemy.WorldPosition(), player);
         // Distant survivors must not consume the slots needed along the player's new route.
         if (enemy.kind != EnemyKind::Boss
-            && (distance > 470 || Society::InTownSafeZone(enemy.WorldPosition(), 24)
+            && (distance > spawnRadius || Society::InTownSafeZone(enemy.WorldPosition(), 24)
                 || regularCount >= limit - (hasBoss ? 1 : 0)))
         {
             enemy.Destroy();
@@ -36,7 +43,7 @@ void LevelOne::PopulateEnemies(const World& world, WorldPoint player)
             ++nearbyCount;
         }
     }
-    if (Society::InTownSafeZone(player) || occupied.size() >= limit)
+    if (occupied.size() >= limit)
     {
         return;
     }
@@ -49,7 +56,7 @@ void LevelOne::PopulateEnemies(const World& world, WorldPoint player)
         const auto position = navigation_.CellCenter(cell);
         const double distance = Distance(position, player);
         if (Society::InTownSafeZone(position, 24) || !navigation_.Reachable(cell) || distance < 140
-            || distance > 470)
+            || distance > spawnRadius)
         {
             continue;
         }

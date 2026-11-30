@@ -31,7 +31,19 @@ void ProjectileActor::Update(float dt, ActorUpdateContext& context)
         return;
     }
     auto position = WorldPosition();
-    if (!hostile)
+    NpcActor* npc = nullptr;
+    if (targetNpc)
+    {
+        npc = dynamic_cast<NpcActor*>(context.scene.Find(targetNpc));
+        if (!npc || npc->health <= 0 || !context.scene.IsActive(targetNpc)
+            || npc->combatLife != targetNpcLife)
+        {
+            Destroy();
+            return;
+        }
+        direction = Direction(position, npc->WorldPosition());
+    }
+    else if (!hostile)
     {
         for (const auto& enemy : context.scene.Actors<EnemyActor>())
         {
@@ -62,6 +74,15 @@ void ProjectileActor::Update(float dt, ActorUpdateContext& context)
             {
                 context.events.Hurt(damage, context.player.WorldPosition());
                 distanceLeft = 0;
+            }
+        }
+        else if (npc)
+        {
+            if (Distance(position, npc->WorldPosition()) < 12)
+            {
+                context.society.HitNpcByPlayer(*npc, damage, defensiveNpcShot, context);
+                distanceLeft = 0;
+                break;
             }
         }
         else

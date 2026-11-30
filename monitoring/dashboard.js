@@ -1,7 +1,8 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
-const jobs = ["사냥꾼", "약탈자", "해커", "상인", "탐구자", "경비"];
+// Keep serialized job IDs stable; slot 1 is retired.
+const jobs = ["사냥꾼", null, "해커", "상인", "탐구자", "경비"];
 const actions = ["휴식", "사냥", "추격", "거래", "해킹", "탐구", "회복", "이사 중"];
 const colors = {npc: "#53dcd0", monster: "#fb839f", player: "#f8ca7b", text: "#8ca1b8"};
 let snapshot = null, selectedId = null, session = null, lastSequence = null;
@@ -25,7 +26,7 @@ function option(select, value, label) {
   item.value = String(value);
   select.append(item);
 }
-jobs.forEach((job, index) => option($("job-filter"), index, job));
+jobs.forEach((job, index) => { if (job) option($("job-filter"), index, job); });
 
 function metric(label, value, caption, alert = false) {
   const card = node("article", `metric${alert ? " alert" : ""}`);
@@ -61,7 +62,7 @@ function renderSummary() {
       cell.append(node("span", "label", label), node("strong", "", value));
       grid.append(cell);
     }
-    const jobText = jobs.map((job, i) => `${job} ${fmt(town.jobs?.[i])}`).join(" · ");
+    const jobText = jobs.flatMap((job, i) => job ? [`${job} ${fmt(town.jobs?.[i])}`] : []).join(" · ");
     const actionText = actions.map((action, i) => `${action} ${fmt(town.actions?.[i])}`).join(" · ");
     card.append(grid, node("div", "summary", `${jobText}\n${actionText}`));
     return card;

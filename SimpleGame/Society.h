@@ -10,7 +10,7 @@
 enum class NpcJob
 {
     Hunter,
-    Raider,
+    Raider, // Reserved for old saves; no longer spawned.
     Hacker,
     Merchant,
     Seeker,
@@ -74,10 +74,13 @@ class NpcActor : public Actor
     float notoriety = 0, recovery = 0, work = 0, attackCooldown = 0, flash = 0;
     float think = 0;
     float playerScan = 0;
+    float monsterScan = 0;
     float migrationCooldown = 30, communicationTimer = 0;
     int lastVisitedTown = -1;
     std::array<TownReport, 7> reports{};
     uint64_t decisions = 0;
+    // Transient life token prevents in-flight shots from hitting a revived NPC.
+    uint64_t combatLife = 0;
     ActorId target = 0;
     bool againstPlayer = false;
     bool goalAssigned = false;
@@ -132,6 +135,10 @@ class Society
     void NpcDefeated(NpcActor& npc, ActorUpdateContext& context);
     void Command(unsigned char key, ActorUpdateContext& context);
     bool AttackNpc(ActorUpdateContext& context, bool manual);
+    void HitNpcByPlayer(NpcActor& victim,
+                        float damage,
+                        bool selfDefense,
+                        ActorUpdateContext& context);
     void OnHack(const Device& device, ActorUpdateContext& context);
     bool Write(std::ostream& stream, const SceneGraph& scene) const;
     bool Read(std::istream& stream, SceneGraph& scene, ActorId root);
@@ -176,6 +183,7 @@ class Society
     bool Travel(NpcActor& npc, float dt, ActorUpdateContext& context);
     void Strike(NpcActor& attacker, NpcActor& victim, ActorUpdateContext& context);
     void StrikePlayer(NpcActor& attacker, ActorUpdateContext& context);
+    void AttackMonster(NpcActor& npc, ActorUpdateContext& context);
     void Defeat(NpcActor& victim,
                 NpcActor* attacker,
                 ActorUpdateContext& context,

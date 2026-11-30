@@ -76,6 +76,7 @@ class EnemyActor : public Actor
     static constexpr float ArmorBreachDuration = 5;
     uint64_t persistentId = 0;
     ActorId npcThreat = 0;
+    float npcScanTimer = 0;
     WorldPoint arenaMinimum;
     WorldPoint arenaMaximum;
     EnemyKind kind = EnemyKind::Scout;
@@ -94,6 +95,10 @@ class ProjectileActor : public Actor
     uint64_t targetId;
     float damage, distanceLeft;
     bool hostile;
+    // Set only for player shots aimed at an NPC, separate from enemy persistent IDs.
+    ActorId targetNpc = 0;
+    uint64_t targetNpcLife = 0;
+    bool defensiveNpcShot = false;
 };
 
 class LootActor : public Actor

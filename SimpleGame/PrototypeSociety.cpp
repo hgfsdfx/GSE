@@ -37,7 +37,7 @@ void Prototype::DrawNpc(const NpcActor& npc)
     }
     r_.Circle(p, 10 * zoom_, Color(0, 0, 0, .45f), 12);
     const char* presets[] =
-        {"hunter_01", "raider_01", "hacker_01", "merchant_01", "seeker_01", "guard_01"};
+        {"hunter_01", "hunter_01", "hacker_01", "merchant_01", "seeker_01", "guard_01"};
     const auto* model =
         assets_.Npc(npc.identity == 4 ? "patch" : presets[std::clamp(int(npc.job), 0, 5)]);
     const bool drawn = DrawActorModel(npc, model, 24, npc.flash > 0);

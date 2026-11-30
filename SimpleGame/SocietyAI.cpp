@@ -78,7 +78,7 @@ bool Society::TryStartPlayerCombat(NpcActor& npc, ActorUpdateContext& context)
         return false;
     }
     const bool plunderer = npc.plunderWeight > .7f;
-    const bool pkOpponent = pkEnabled && (npc.job == NpcJob::Hunter || npc.job == NpcJob::Raider);
+    const bool pkOpponent = pkEnabled && npc.job == NpcJob::Hunter;
     const auto player = context.player.WorldPosition();
     const bool pursuingGuard =
         !plunderer && !pkOpponent && npc.job == NpcJob::Guard && wanted >= 25
@@ -346,6 +346,7 @@ void Society::Decide(NpcActor& npc, ActorUpdateContext& context)
 
 void Society::Respawn(NpcActor& npc, SceneGraph& scene)
 {
+    ++npc.combatLife;
     // Reuse the persistent actor: identity, job, accumulated insight and remaining wealth survive.
     npc.health = npc.MaxHealth();
     npc.recovery = 0;
@@ -474,12 +475,59 @@ void Society::StrikePlayer(NpcActor& attacker, ActorUpdateContext& context)
     attacker.credits = std::min(1000000, attacker.credits + loss);
 }
 
+void Society::AttackMonster(NpcActor& npc, ActorUpdateContext& context)
+{
+    if (npc.job == NpcJob::Merchant || npc.attackCooldown > 0 || npc.monsterScan > 0)
+    {
+        return;
+    }
+    npc.monsterScan = .25f + float(npc.identity % 5) * .02f;
+    EnemyActor* closest = nullptr;
+    double nearest = 180;
+    for (auto& enemy : context.scene.Actors<EnemyActor>())
+    {
+        const double distance = Distance(npc.WorldPosition(), enemy.WorldPosition());
+        if (enemy.kind == EnemyKind::Boss || enemy.health <= 0 || enemy.spawnGrace > 0
+            || !context.scene.IsActive(enemy.Id()) || distance > nearest
+            || !context.navigation.ClearPath(context.world,
+                                             npc.WorldPosition(),
+                                             enemy.WorldPosition()))
+        {
+            continue;
+        }
+        closest = &enemy;
+        nearest = distance;
+    }
+    if (!closest)
+    {
+        return;
+    }
+    auto& enemy = *closest;
+    const float damage = enemy.DamageTaken(18 + std::min(20.f, npc.insight * .1f));
+    enemy.health -= damage;
+    enemy.hitFlash = .15f;
+    enemy.npcThreat = npc.Id();
+    npc.attackCooldown = 1;
+    context.scene.SpawnAt<CombatNumberActor>(context.events.GameplayRoot(),
+                                             enemy.WorldPosition(),
+                                             int(damage));
+    if (enemy.health <= 0)
+    {
+        enemy.Destroy();
+        npc.cargo = std::min(10000, npc.cargo + 3);
+        npc.insight = std::min(1000000, npc.insight + 2);
+        ++hunts;
+        Log(npc.Name() + " 드론 사냥 성공 / 부품 +3");
+    }
+}
+
 void Society::UpdateNpc(NpcActor& npc, float dt, ActorUpdateContext& context)
 {
     npc.attackCooldown = std::max(0.f, npc.attackCooldown - dt);
     npc.flash = std::max(0.f, npc.flash - dt);
     npc.notoriety = std::max(0.f, npc.notoriety - dt * .2f);
     npc.think -= dt;
+    npc.monsterScan = std::max(0.f, npc.monsterScan - dt);
     if (npc.health <= 0)
     {
         if (npc.recovery > 0 || npc.action == NpcAction::Recover)
@@ -493,6 +541,8 @@ void Society::UpdateNpc(NpcActor& npc, float dt, ActorUpdateContext& context)
         }
         return;
     }
+    // Defend against nearby monsters regardless of work, travel or PK action.
+    AttackMonster(npc, context);
     npc.playerScan -= dt;
     npc.migrationCooldown = std::max(0.f, npc.migrationCooldown - dt);
     npc.communicationTimer -= dt;
@@ -578,36 +628,6 @@ void Society::UpdateNpc(NpcActor& npc, float dt, ActorUpdateContext& context)
     if (!npc.goalAssigned && npc.think <= 0)
     {
         Decide(npc, context);
-    }
-    if (npc.action == NpcAction::Hunt && npc.attackCooldown <= 0)
-    {
-        for (auto& enemy : context.scene.Actors<EnemyActor>())
-        {
-            if (enemy.kind == EnemyKind::Boss || enemy.health <= 0 || enemy.spawnGrace > 0
-                || Distance(npc.WorldPosition(), enemy.WorldPosition()) > 180)
-            {
-                continue;
-            }
-            if (!context.navigation.ClearPath(context.world,
-                                              npc.WorldPosition(),
-                                              enemy.WorldPosition()))
-            {
-                continue;
-            }
-            enemy.health -= enemy.DamageTaken(18 + std::min(20.f, npc.insight * .1f));
-            enemy.hitFlash = .15f;
-            enemy.npcThreat = npc.Id();
-            npc.attackCooldown = 1;
-            if (enemy.health <= 0)
-            {
-                enemy.Destroy();
-                npc.cargo = std::min(10000, npc.cargo + 3);
-                npc.insight = std::min(1000000, npc.insight + 2);
-                ++hunts;
-                Log(npc.Name() + " 드론 사냥 성공 / 부품 +3");
-            }
-            break;
-        }
     }
     if (!Travel(npc, dt, context))
     {

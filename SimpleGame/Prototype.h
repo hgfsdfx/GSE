@@ -95,7 +95,7 @@ class Prototype
     std::map<ChunkKey, std::vector<DepthBuilding>> depthBuildings_;
     std::array<bool, 256> keys_{};
     Device target_, hacking_;
-    float time_ = 0, zoom_ = 1, hackProgress_ = 0, trace_ = 0, lockdown_ = 0;
+    float time_ = 0, zoom_ = 1.8f, hackProgress_ = 0, trace_ = 0, lockdown_ = 0;
     float toastTime_ = 8, saveTime_ = 0;
     bool scan_ = true, paused_ = false, moving_ = false, saveAllowed_ = true;
     std::string toast_ = "정전 감지 / 중계기를 복구하세요";

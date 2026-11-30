@@ -56,6 +56,7 @@ void EnemyActor::Update(float dt, ActorUpdateContext& context)
     };
     if (kind != EnemyKind::Boss)
     {
+        npcScanTimer = std::max(0.f, npcScanTimer - dt);
         auto npc = dynamic_cast<NpcActor*>(context.scene.Find(npcThreat));
         if (!npc || npc->health <= 0 || !context.scene.IsActive(npc->Id())
             || Society::InTownSafeZone(npc->WorldPosition())
@@ -64,12 +65,17 @@ void EnemyActor::Update(float dt, ActorUpdateContext& context)
             npc = nullptr;
             npcThreat = 0;
         }
-        if (!npc)
+        if (!npc && npcScanTimer <= 0)
         {
+            // Stagger proactive scans; damage retaliation still sets npcThreat immediately.
+            npcScanTimer = .25f + float(persistentId % 5) * .02f;
             // Retaliation keeps priority; otherwise engage the nearest visible target.
-            double nearest = context.player.stats.Dead() || Society::InTownSafeZone(player)
-                                 ? 450.0
-                                 : std::min(450.0, Distance(position, player));
+            const double playerDistance = Distance(position, player);
+            const bool seesPlayer =
+                !context.player.stats.Dead() && !Society::InTownSafeZone(player)
+                && playerDistance < 450 && !Society::BlocksMonsterTravel(position, player, 24)
+                && context.navigation.ClearPath(context.world, position, player);
+            double nearest = seesPlayer ? playerDistance : 450.0;
             for (auto& candidate : context.scene.Actors<NpcActor>())
             {
                 const auto target = candidate.WorldPosition();

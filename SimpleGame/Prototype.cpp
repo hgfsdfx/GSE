@@ -189,7 +189,7 @@ void Prototype::Key(unsigned char key, bool down)
     }
     if (key == '+' || key == '=')
     {
-        zoom_ = std::min(1.4f, zoom_ + .1f);
+        zoom_ = std::min(3.f, zoom_ + .1f);
     }
     if (key == '-')
     {

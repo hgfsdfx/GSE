@@ -77,6 +77,7 @@ class LevelOne : public GameplayEvents
 
     uint64_t Random();
     void PopulateEnemies(const World& world, WorldPoint player);
+    double EnemySpawnRadius(WorldPoint player) const;
     void SpawnBoss();
     void DropLoot(const EnemyActor& enemy);
     void AddLoot(LootKind kind, WorldPoint point, int amount);

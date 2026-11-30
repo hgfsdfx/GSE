@@ -287,9 +287,11 @@ void LevelOne::Update(float dt, World& world, int streamRadius)
     scene_.FlushDestroyed();
     if (Dead())
     {
+        scene_.Update(UpdatePhase::Enemy, dt, context);
         const CpuProfileScope profile(CpuMetric::NpcSimulation);
         society_.Tick(dt, context);
         scene_.Update(UpdatePhase::Npc, dt, context);
+        scene_.FlushDestroyed();
         return;
     }
     world.RefreshColliders();
@@ -304,9 +306,10 @@ void LevelOne::Update(float dt, World& world, int streamRadius)
         navigation_.BuildFlow(world, player);
         flowTimer_ = .4f;
     }
+    const double retireRadius = EnemySpawnRadius(player) + 80;
     for (auto& enemy : scene_.Actors<EnemyActor>())
     {
-        if (enemy.kind != EnemyKind::Boss && Distance(enemy.WorldPosition(), player) > 550)
+        if (enemy.kind != EnemyKind::Boss && Distance(enemy.WorldPosition(), player) > retireRadius)
         {
             enemy.Destroy();
         }

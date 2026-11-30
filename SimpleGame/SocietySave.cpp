@@ -170,8 +170,9 @@ bool Society::Read(std::istream& stream, SceneGraph& scene, ActorId root)
         if (!(stream >> identity >> home >> job >> action) || identity < 1
             || identity > savedPopulation || identities.count(identity) || home < 0
             || home >= savedTowns || (version < 3 && home != ((identity - 1) % 18) / 6)
-            || job != (identity - 1) % 6 || action < 0
-            || action > int(modernLayout ? NpcAction::Relocate : NpcAction::Recover))
+            || (job != (identity - 1) % 6
+                && !((identity - 1) % 6 == int(NpcJob::Raider) && job == int(NpcJob::Hunter)))
+            || action < 0 || action > int(modernLayout ? NpcAction::Relocate : NpcAction::Recover))
         {
             return false;
         }
@@ -225,6 +226,20 @@ bool Society::Read(std::istream& stream, SceneGraph& scene, ActorId root)
         if (version == 3 && npc.job == NpcJob::Guard && npc.againstPlayer)
         {
             // A legacy row cannot distinguish a wanted chase from guard retaliation.
+            npc.againstPlayer = false;
+            npc.action = NpcAction::Rest;
+            npc.destinationTown = npc.home;
+            npc.destination = npc.HomePosition();
+            npc.work = 0;
+            target = 0;
+        }
+        if (job == int(NpcJob::Raider))
+        {
+            // Keep the resident, house, wealth and growth, but retire the raider role.
+            npc.wealthWeight = .7f;
+            npc.insightWeight = .4f;
+            npc.plunderWeight = .08f;
+            npc.notoriety = 0;
             npc.againstPlayer = false;
             npc.action = NpcAction::Rest;
             npc.destinationTown = npc.home;

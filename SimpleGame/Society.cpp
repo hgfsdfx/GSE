@@ -18,7 +18,7 @@ TownActor::TownActor(int value)
 NpcActor::NpcActor(int id, int town, NpcJob profession)
     : identity(id),
       home(town),
-      job(profession)
+      job(profession == NpcJob::Raider ? NpcJob::Hunter : profession)
 {
     updatePhase = UpdatePhase::Npc;
     destinationTown = home;
@@ -30,9 +30,9 @@ NpcActor::NpcActor(int id, int town, NpcJob profession)
     migrationCooldown = 30.f + identity % 30;
     communicationTimer = .1f * (identity % 20);
     survivalWeight = .8f + float(identity % 4) * .15f;
-    wealthWeight = job == NpcJob::Merchant || job == NpcJob::Raider ? 1.5f : .7f;
+    wealthWeight = job == NpcJob::Merchant ? 1.5f : .7f;
     insightWeight = job == NpcJob::Hacker || job == NpcJob::Seeker ? 1.6f : .4f;
-    plunderWeight = job == NpcJob::Raider ? .95f : job == NpcJob::Hunter ? .08f : .01f;
+    plunderWeight = job == NpcJob::Hunter ? .08f : .01f;
     SetWorldPosition(HomePosition());
     if (identity == 4)
     {
@@ -336,29 +336,55 @@ bool Society::AttackNpc(ActorUpdateContext& context, bool manual)
     {
         return false;
     }
-    victim->health = std::max(0.f, victim->health - player.stats.Damage());
-    victim->flash = .2f;
-    victim->target = 0;
-    victim->againstPlayer = true;
-    victim->action = NpcAction::Raid;
-    if (!victim->pursuit.active)
+    auto& shot =
+        context.scene.SpawnAt<ProjectileActor>(context.events.GameplayRoot(),
+                                               point,
+                                               GameMath::Direction(point, victim->WorldPosition()),
+                                               0,
+                                               player.stats.Damage(),
+                                               player.stats.Range(),
+                                               false);
+    shot.targetNpc = victim->Id();
+    shot.targetNpcLife = victim->combatLife;
+    shot.defensiveNpcShot = defending;
+    player.stats.fireTimer_ = player.stats.FireInterval();
+    return true;
+}
+
+void Society::HitNpcByPlayer(NpcActor& victim,
+                             float damage,
+                             bool selfDefense,
+                             ActorUpdateContext& context)
+{
+    if (victim.health <= 0 || !context.scene.IsActive(victim.Id()))
     {
-        SetDestination(*victim, point);
+        return;
     }
-    victim->think = .35f;
+    const bool defending =
+        selfDefense || (victim.againstPlayer && victim.action == NpcAction::Raid);
+    // Keep NPC combat readable even with a fully upgraded late-game smartphone.
+    const float appliedDamage = std::min(damage, victim.MaxHealth() * .4f);
+    victim.health = std::max(0.f, victim.health - appliedDamage);
+    victim.flash = .2f;
+    victim.target = 0;
+    victim.againstPlayer = true;
+    victim.action = NpcAction::Raid;
+    if (!victim.pursuit.active)
+    {
+        SetDestination(victim, context.player.WorldPosition());
+    }
+    victim.think = .35f;
     if (!defending)
     {
         wanted = std::min(100.f, wanted + 15);
     }
-    player.stats.fireTimer_ = player.stats.FireInterval();
     context.scene.SpawnAt<CombatNumberActor>(context.events.GameplayRoot(),
-                                             victim->WorldPosition(),
-                                             int(player.stats.Damage()));
-    if (victim->health <= 0)
+                                             victim.WorldPosition(),
+                                             int(appliedDamage));
+    if (victim.health <= 0)
     {
-        Defeat(*victim, nullptr, context, true, defending);
+        Defeat(victim, nullptr, context, true, defending);
     }
-    return true;
 }
 
 void Society::Command(unsigned char key, ActorUpdateContext& context)
@@ -373,7 +399,7 @@ void Society::Command(unsigned char key, ActorUpdateContext& context)
     {
         pkEnabled = !pkEnabled;
         player.npcAttackRequested = false;
-        context.events.Say(pkEnabled ? "PK 켜짐 / 사냥꾼·약탈자와 교전 · H 주민 공격"
+        context.events.Say(pkEnabled ? "PK 켜짐 / 사냥꾼과 교전 · H 주민 공격"
                                      : "선제 PK 꺼짐 / 적대 주민에게 자동 반격");
         return;
     }
