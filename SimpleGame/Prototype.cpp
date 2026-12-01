@@ -461,22 +461,9 @@ void Prototype::Ground(const GroundActor& actor)
     chunk.key = actor.key;
     const auto origin = actor.WorldPosition();
     std::ostringstream signature;
-    signature << "ground:" << level_.Seed() << ':' << chunk.key.x << ':' << chunk.key.y
-              << std::hexfloat;
-    for (auto id : level_.Scene().Children(actor.Parent()))
-    {
-        const auto building = dynamic_cast<const BuildingActor*>(level_.Scene().Find(id));
-        if (!building || !level_.Scene().IsActive(id) || !level_.Scene().IsVisible(id))
-        {
-            continue;
-        }
-        auto geometry = building->Geometry();
-        geometry.x += chunk.key.x * World::ChunkSize - origin.x;
-        geometry.y += chunk.key.y * World::ChunkSize - origin.y;
-        signature << ':' << geometry.x << ':' << geometry.y << ':' << geometry.width << ':'
-                  << geometry.depth;
-        chunk.buildings.push_back(geometry);
-    }
+    // Versioned independently from old ground meshes containing baked building shadows.
+    signature << "ground:world-streets-v3:" << level_.Seed() << ':' << chunk.key.x << ':'
+              << chunk.key.y;
     const std::string meshKey = signature.str();
     if (r_.BeginCachedMesh(meshKey, Project(origin.x, origin.y), zoom_))
     {
@@ -518,45 +505,142 @@ void Prototype::Ground(const GroundActor& actor)
 void Prototype::GroundMesh(const Chunk& chunk)
 {
     const double x = chunk.key.x * World::ChunkSize, y = chunk.key.y * World::ChunkSize;
-    auto project = [&](double a, double b)
+    auto project = [&](WorldPoint p)
     {
-        return ProjectMesh(a - x, b - y);
+        return ProjectMesh(p.x - x, p.y - y);
     };
-    auto quad = [&](double a, double b, double w, double d, Color c)
+    // Clip world-space ribbons to the streaming tile. Neighbor terrain cannot paint
+    // over a road join, and tile boundaries no longer define the road geometry.
+    auto polygon = [&](std::vector<WorldPoint> points, Color color)
     {
-        r_.Quad(project(a, b), project(a + w, b), project(a + w, b + d), project(a, b + d), c);
+        for (int axis = 0; axis < 4 && !points.empty(); ++axis)
+        {
+            const bool vertical = axis < 2;
+            const double boundary = vertical ? x + (axis == 1 ? World::ChunkSize : 0)
+                                             : y + (axis == 3 ? World::ChunkSize : 0);
+            auto coordinate = [&](WorldPoint p)
+            {
+                return vertical ? p.x : p.y;
+            };
+            auto inside = [&](WorldPoint p)
+            {
+                return axis % 2 == 0 ? coordinate(p) >= boundary : coordinate(p) <= boundary;
+            };
+            std::vector<WorldPoint> clipped;
+            auto previous = points.back();
+            for (const auto current : points)
+            {
+                if (inside(previous) != inside(current))
+                {
+                    const double t = (boundary - coordinate(previous))
+                                     / (coordinate(current) - coordinate(previous));
+                    clipped.push_back({previous.x + (current.x - previous.x) * t,
+                                       previous.y + (current.y - previous.y) * t});
+                }
+                if (inside(current))
+                {
+                    clipped.push_back(current);
+                }
+                previous = current;
+            }
+            points = std::move(clipped);
+        }
+        for (size_t i = 2; i < points.size(); ++i)
+        {
+            r_.Triangle(project(points[0]), project(points[i - 1]), project(points[i]), color);
+        }
     };
-    quad(x, y, 640, 640, Color(.047f, .073f, .105f));
-    quad(x + 102, y + 102, 535, 535, Color(.08f, .11f, .15f));
-    // Two connected arterial roads along the north and west edges of every chunk.
-    quad(x, y, 98, 640, Color(.025f, .047f, .073f));
-    quad(x, y, 640, 98, Color(.025f, .047f, .073f));
-    for (int i = 110; i < 640; i += 48)
+    polygon({{x, y},
+             {x + World::ChunkSize, y},
+             {x + World::ChunkSize, y + World::ChunkSize},
+             {x, y + World::ChunkSize}},
+            Color(.065f, .09f, .12f));
+    const auto roads = world_.Roads(chunk.key);
+    auto ribbon = [&](const RoadSegment& road, double width, Color color)
     {
-        r_.Line(project(x + 49, y + i),
-                project(x + 49, y + i + 21),
-                1,
-                Color(.29f, .37f, .4f, .6f));
-        r_.Line(project(x + i, y + 49),
-                project(x + i + 21, y + 49),
-                1,
-                Color(.29f, .37f, .4f, .6f));
+        const double dx = road.to.x - road.from.x, dy = road.to.y - road.from.y;
+        const double length = std::hypot(dx, dy);
+        const double nx = -dy / length * width * .5, ny = dx / length * width * .5;
+        polygon({{road.from.x + nx, road.from.y + ny},
+                 {road.to.x + nx, road.to.y + ny},
+                 {road.to.x - nx, road.to.y - ny},
+                 {road.from.x - nx, road.from.y - ny}},
+                color);
+    };
+    auto joins = [&](double extraWidth, Color color)
+    {
+        for (size_t i = 0; i < roads.size(); ++i)
+        {
+            for (size_t j = i + 1; j < roads.size(); ++j)
+            {
+                for (const auto center : {roads[i].from, roads[i].to})
+                {
+                    WorldPoint other;
+                    if (std::hypot(center.x - roads[j].from.x, center.y - roads[j].from.y) < .01)
+                    {
+                        other = roads[j].to;
+                    }
+                    else if (std::hypot(center.x - roads[j].to.x, center.y - roads[j].to.y) < .01)
+                    {
+                        other = roads[j].from;
+                    }
+                    else
+                    {
+                        continue;
+                    }
+                    const bool first =
+                        std::hypot(center.x - roads[i].from.x, center.y - roads[i].from.y) < .01;
+                    const auto a = first ? roads[i].to : roads[i].from;
+                    const double ad = std::hypot(a.x - center.x, a.y - center.y);
+                    const double bd = std::hypot(other.x - center.x, other.y - center.y);
+                    const double ar = (roads[i].width + extraWidth) * .5;
+                    const double br = (roads[j].width + extraWidth) * .5;
+                    const WorldPoint an{-(a.y - center.y) / ad * ar, (a.x - center.x) / ad * ar};
+                    const WorldPoint bn{-(other.y - center.y) / bd * br,
+                                        (other.x - center.x) / bd * br};
+                    // Beveled edge patches replace the old filled circular end caps.
+                    polygon({center,
+                             {center.x + an.x, center.y + an.y},
+                             {center.x + bn.x, center.y + bn.y}},
+                            color);
+                    polygon({center,
+                             {center.x - an.x, center.y - an.y},
+                             {center.x - bn.x, center.y - bn.y}},
+                            color);
+                }
+            }
+        }
+    };
+    for (const auto& road : roads)
+    {
+        ribbon(road, road.width + 20, Color(.13f, .18f, .22f));
     }
-    for (int i = 0; i < 6; ++i)
+    joins(20, Color(.13f, .18f, .22f));
+    for (const auto& road : roads)
     {
-        quad(x + 110 + i * 10, y + 8, 4, 80, Color(.25f, .33f, .39f, .65f));
-        quad(x + 8, y + 110 + i * 10, 80, 4, Color(.25f, .33f, .39f, .65f));
+        ribbon(road, road.width, Color(.025f, .047f, .073f));
     }
-    r_.Line(project(x + 100, y + 100), project(x + 640, y + 100), 2, Color(.18f, .28f, .34f));
-    r_.Line(project(x + 100, y + 100), project(x + 100, y + 640), 2, Color(.18f, .28f, .34f));
-    for (int i = 150; i < 640; i += 90)
+    joins(0, Color(.025f, .047f, .073f));
+    for (const auto& road : roads)
     {
-        r_.Line(project(x + i, y + 105), project(x + i, y + 640), .7f, Color(.11f, .16f, .2f));
-        r_.Line(project(x + 105, y + i), project(x + 640, y + i), .7f, Color(.11f, .16f, .2f));
-    }
-    for (const auto& b : chunk.buildings)
-    {
-        quad(b.x + 8, b.y + 25, b.width + 35, b.depth + 32, Color(0, .01f, .025f, .55f));
+        if (!road.arterial)
+        {
+            continue;
+        }
+        const double dx = road.to.x - road.from.x, dy = road.to.y - road.from.y;
+        const double length = std::hypot(dx, dy);
+        for (double distance = 24; distance + 20 < length; distance += 48)
+        {
+            const double first = distance / length, last = (distance + 20) / length;
+            const WorldPoint a{road.from.x + dx * first, road.from.y + dy * first};
+            const WorldPoint b{road.from.x + dx * last, road.from.y + dy * last};
+            const double nx = -dy / length * .5, ny = dx / length * .5;
+            polygon({{a.x + nx, a.y + ny},
+                     {b.x + nx, b.y + ny},
+                     {b.x - nx, b.y - ny},
+                     {a.x - nx, a.y - ny}},
+                    Color(.48f, .43f, .28f, .65f));
+        }
     }
 }
 

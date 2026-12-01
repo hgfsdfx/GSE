@@ -13,6 +13,8 @@ class World
 
     static constexpr double ChunkSize = 640.0;
     static constexpr double HackRange = 125;
+    static constexpr double BuildingOffsetX = 8;
+    static constexpr double BuildingOffsetY = 25;
     static constexpr double CameraRange = 155;
     static constexpr double CoordinateLimit = 1.0e12;
     static constexpr uint64_t Seed = 0x4e494748544c494eULL;
@@ -24,6 +26,9 @@ class World
     ChunkKey KeyAt(WorldPoint point) const;
     void Stream(WorldPoint player, int radius);
     bool CanWalk(WorldPoint point) const;
+    bool FindWalkableNear(WorldPoint& point, double radius = 240) const;
+    std::vector<RoadSegment> Roads(ChunkKey key) const;
+    std::vector<WorldPoint> RoadRoute(WorldPoint from, WorldPoint goal) const;
 
     // Immutable collision data for one synchronous navigation build. Runtime movement
     // still uses World::CanWalk so actor mutations are observed immediately.

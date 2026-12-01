@@ -86,8 +86,13 @@ class NpcActor : public Actor
     bool goalAssigned = false;
     int destinationTown = 0;
     WorldPoint destination;
-    std::array<WorldPoint, 5> route{};
-    int routeStep = 5;
+    std::vector<WorldPoint> route;
+    int routeStep = 0;
+    bool roadRoutePending = true;
+    // Transient detours around irregular blocks; saved destinations stay compatible.
+    std::vector<WorldPoint> localRoute;
+    size_t localRouteStep = 0;
+    float localRouteRetry = 0;
 
     struct WantedPursuit
     {

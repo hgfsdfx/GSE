@@ -88,6 +88,37 @@ void Prototype::DrawTown(const TownActor& town)
     // Cross-shaped market square follows the reserved roads and leaves all exits open.
     plaza(-46, -560, 92, 1120);
     plaza(-560, -46, 1120, 92);
+    if (r_.BeginCachedMesh("village-lanes:v2:" + std::to_string(town.index), p, zoom_))
+    {
+        auto point = [&](WorldPoint position)
+        {
+            const double x = position.x - center.x, y = position.y - center.y;
+            return Point(float((x - y) * .82), float((x + y) * .43));
+        };
+        auto lane = [&](WorldPoint from, WorldPoint to)
+        {
+            const double dx = to.x - from.x, dy = to.y - from.y;
+            const double length = std::hypot(dx, dy);
+            const double nx = -dy / length * 8, ny = dx / length * 8;
+            r_.Quad(point({from.x + nx, from.y + ny}),
+                    point({to.x + nx, to.y + ny}),
+                    point({to.x - nx, to.y - ny}),
+                    point({from.x - nx, from.y - ny}),
+                    Color(.12f, .21f, .24f));
+        };
+        const double rows[] = {-400, -240, -80, 80, 240, 400};
+        for (int slot = 0; slot < Society::HousesPerTown; ++slot)
+        {
+            const auto door = Society::HouseDoor(town.index, slot);
+            const double y = center.y + rows[slot / 4] + 70;
+            const WorldPoint bend{door.x, y};
+            const WorldPoint entry{center.x + (door.x < center.x ? -90 : 90), y};
+            lane(door, bend);
+            lane(bend, entry);
+            lane(entry, {center.x, y + (slot / 4 % 2 == 0 ? 20 : -20)});
+        }
+        r_.EndCachedMesh();
+    }
     WorldRing(center, float(Society::TownSafeRadius), Cyan.Emissive(.8f).Alpha(.7f), 2);
     WorldRing(center, 72, Amber.Alpha(.6f), 2);
     auto stall = [&](WorldPoint offset, const char* label, Color color)

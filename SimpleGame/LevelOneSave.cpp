@@ -207,10 +207,14 @@ bool LevelOne::Load(const std::filesystem::path& path, World& world)
         return false;
     }
     loadedWorld.Stream(position, 3);
-    if (!loadedWorld.CanWalk(position))
+    if (!loadedWorld.FindWalkableNear(position))
     {
         const auto key = loadedWorld.KeyAt(position);
         position = {key.x * World::ChunkSize + 50, key.y * World::ChunkSize + 50};
+        if (!loadedWorld.CanWalk(position))
+        {
+            return false;
+        }
     }
     // Validate each saved location without retaining an unbounded set of world chunks.
     auto restorePosition = [&](WorldPoint& point)
@@ -229,10 +233,11 @@ bool LevelOne::Load(const std::filesystem::path& path, World& world)
             if (point.x > x - 8 && point.x < x + 188 && point.y > y - 8 && point.y < y + 178)
             {
                 point = {x + 90, y + 195};
-                return loadedWorld.CanWalk(point);
+                return loadedWorld.FindWalkableNear(point);
             }
         }
-        return false;
+        // Layout changes may place old saves inside a newly positioned building.
+        return loadedWorld.FindWalkableNear(point);
     };
     for (auto& enemy : loaded.scene_.Actors<EnemyActor>())
     {
@@ -266,8 +271,14 @@ bool LevelOne::Load(const std::filesystem::path& path, World& world)
                 npc.target = 0;
                 npc.againstPlayer = false;
             }
-            npc.routeStep = 5;
+            npc.route.clear();
+            npc.routeStep = 0;
+            npc.roadRoutePending = true;
             npc.work = 0;
+        }
+        else
+        {
+            npc.SetWorldPosition(restored);
         }
     }
     loadedWorld.Stream(position, 3);

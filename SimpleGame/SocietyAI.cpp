@@ -9,24 +9,20 @@ using GameMath::Distance;
 
 void Society::SetDestination(NpcActor& npc, WorldPoint point)
 {
-    const auto from = npc.WorldPosition();
-    const double roadX = std::floor(from.x / World::ChunkSize) * World::ChunkSize + 90;
-    const double roadY = std::floor(from.y / World::ChunkSize) * World::ChunkSize + 90;
-    const double targetX = std::floor(point.x / World::ChunkSize) * World::ChunkSize + 90;
     npc.destination = point;
     npc.goalAssigned = true;
-    // The procedural generator reserves these road lanes in every chunk.
-    npc.route = {{{roadX, from.y}, {roadX, roadY}, {targetX, roadY}, {targetX, point.y}, point}};
+    npc.route = {point};
+    npc.roadRoutePending = true;
     npc.routeStep = 0;
-    if (std::abs(from.x - point.x) < 1 || std::abs(from.y - point.y) < 1)
-    {
-        npc.routeStep = 4;
-    }
+    npc.localRoute.clear();
+    npc.localRouteStep = 0;
+    npc.localRouteRetry = 0;
     npc.work = 0;
 }
 
 bool Society::Travel(NpcActor& npc, float dt, ActorUpdateContext& context)
 {
+    npc.localRouteRetry = std::max(0.f, npc.localRouteRetry - dt);
     auto point = npc.WorldPosition();
     if (npc.againstPlayer)
     {
@@ -36,16 +32,72 @@ bool Society::Travel(NpcActor& npc, float dt, ActorUpdateContext& context)
         npc.SetWorldPosition(point);
         return Distance(point, target) < 65;
     }
+    if (npc.roadRoutePending)
+    {
+        // Local errands use navigation detours; inter-district travel follows the
+        // same world-space network used by road rendering and building placement.
+        npc.route = Distance(point, npc.destination) < 650
+                        ? std::vector<WorldPoint>{npc.destination}
+                        : context.world.RoadRoute(point, npc.destination);
+        npc.routeStep = 0;
+        npc.roadRoutePending = false;
+    }
     while (npc.routeStep < int(npc.route.size()) && Distance(point, npc.route[npc.routeStep]) < 5)
     {
         ++npc.routeStep;
+        npc.localRoute.clear();
+        npc.localRouteStep = 0;
+        npc.localRouteRetry = 0;
     }
     if (npc.routeStep >= int(npc.route.size()))
     {
         return true;
     }
-    const auto goal = npc.route[npc.routeStep];
+    auto& waypoint = npc.route[npc.routeStep];
+    if (context.world.Chunks().count(context.world.KeyAt(waypoint))
+        && !context.world.CanWalk(waypoint))
+    {
+        if (!context.world.FindWalkableNear(waypoint))
+        {
+            return false;
+        }
+        if (npc.routeStep == int(npc.route.size()) - 1)
+        {
+            npc.destination = waypoint;
+        }
+        npc.localRoute.clear();
+        npc.localRouteStep = 0;
+        npc.localRouteRetry = 0;
+    }
+    auto goal = waypoint;
+    if (context.world.Chunks().count(context.world.KeyAt(point))
+        && context.world.Chunks().count(context.world.KeyAt(goal)))
+    {
+        if (npc.localRouteRetry <= 0)
+        {
+            npc.localRoute.clear();
+            if (!context.navigation.ClearPath(context.world, point, goal))
+            {
+                npc.localRoute = context.navigation.FindRoute(point, goal, context.world);
+            }
+            npc.localRouteStep = 0;
+            npc.localRouteRetry = 1.5f + .03f * (npc.identity % 10);
+        }
+        while (npc.localRouteStep < npc.localRoute.size()
+               && Distance(point, npc.localRoute[npc.localRouteStep]) < 5)
+        {
+            ++npc.localRouteStep;
+        }
+        if (npc.localRouteStep < npc.localRoute.size())
+        {
+            goal = npc.localRoute[npc.localRouteStep];
+        }
+    }
     const double distance = Distance(point, goal);
+    if (distance < .001)
+    {
+        return false;
+    }
     const double step = std::min(distance, (npc.job == NpcJob::Raider ? 100.0 : 78.0) * dt);
     WorldPoint next = point;
     const WorldPoint proposed{point.x + (goal.x - point.x) * step / distance,
@@ -629,7 +681,9 @@ void Society::UpdateNpc(NpcActor& npc, float dt, ActorUpdateContext& context)
         }
         else
         {
-            if (npc.think <= 0 && (npc.routeStep >= 5 || Distance(npc.destination, target) > 100))
+            if (npc.think <= 0
+                && (npc.routeStep >= int(npc.route.size())
+                    || Distance(npc.destination, target) > 100))
             {
                 SetDestination(npc, target);
                 npc.think = 1.5f;

@@ -30,6 +30,13 @@ struct Building
     bool hackable;
 };
 
+struct RoadSegment
+{
+    WorldPoint from, to;
+    float width;
+    bool arterial;
+};
+
 struct Chunk
 {
     ChunkKey key;

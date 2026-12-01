@@ -14,7 +14,26 @@ World::WalkabilitySnapshot World::CaptureWalkability() const
         auto& buildings = snapshot.chunks_[entry.first];
         if (!scene_)
         {
-            buildings = entry.second.buildings;
+            for (int dy = -1; dy <= 1; ++dy)
+            {
+                for (int dx = -1; dx <= 1; ++dx)
+                {
+                    const auto owner = chunks_.find({entry.first.x + dx, entry.first.y + dy});
+                    if (owner != chunks_.end())
+                    {
+                        const double x = entry.first.x * ChunkSize;
+                        const double y = entry.first.y * ChunkSize;
+                        for (const auto& b : owner->second.buildings)
+                        {
+                            if (b.x + b.width + 8 >= x && b.x - 8 <= x + ChunkSize
+                                && b.y + b.depth + 8 >= y && b.y - 8 <= y + ChunkSize)
+                            {
+                                buildings.push_back(b);
+                            }
+                        }
+                    }
+                }
+            }
             continue;
         }
         const auto bucket = colliders_.find(entry.first);

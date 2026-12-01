@@ -88,7 +88,10 @@ WorldPoint Society::HouseCenter(int town, int slot)
     const double columns[] = {-360, -180, 180, 360};
     const double rows[] = {-400, -240, -80, 80, 240, 400};
     slot = std::clamp(slot, 0, HousesPerTown - 1);
-    return {center.x + columns[slot % 4], center.y + rows[slot / 4]};
+    const uint64_t variation = World::Hash(uint64_t(town * HousesPerTown + slot));
+    const double stagger = slot / 4 % 2 == 0 ? -18 : 18;
+    return {center.x + columns[slot % 4] + stagger + double(variation % 25) - 12,
+            center.y + rows[slot / 4] + double((variation >> 8) % 25) - 12};
 }
 
 WorldPoint Society::HouseDoor(int town, int slot)
