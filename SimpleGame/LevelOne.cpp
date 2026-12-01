@@ -282,6 +282,7 @@ float LevelOne::CombatRelayCooldown() const
 
 void LevelOne::Update(float dt, World& world, int streamRadius)
 {
+    navigation_.BeginFrame();
     ActorUpdateContext context{scene_, world, navigation_, *this, Player(), society_};
     scene_.Update(UpdatePhase::Effect, dt, context);
     scene_.FlushDestroyed();

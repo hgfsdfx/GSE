@@ -339,6 +339,8 @@ struct PerformanceLog::Impl
     uint64_t windowMinDraws = 0, windowMaxDraws = 0, windowLastDraws = 0, windowUpdates = 0;
     double windowUpdateMs = 0;
     double windowSortMs = 0, windowDepthPrepareMs = 0, windowNavigationMaxMs = 0;
+    double windowNavBuildMaxMs = 0;
+    uint64_t windowNavRoutes = 0, windowNavDeferred = 0;
     double updateMs = 0, maxUpdateMs = 0, rawDelta = 0, previousLogMs = 0;
     std::vector<double> intervals, draws, swaps;
     std::string configuration;
@@ -408,9 +410,11 @@ struct PerformanceLog::Impl
                   << " | DrawMs(avg)=" << Mean(draws) << " SwapMs(avg)=" << Mean(swaps)
                   << " | SortMs(avg)=" << windowSortMs / count
                   << " DepthPrepMs(avg)=" << windowDepthPrepareMs / count
-                  << " NavMs(maxFrame)=" << windowNavigationMaxMs << " | MeshNew=" << windowNew
-                  << " MeshLoad=" << windowLoads << " | LogDropped=" << writer.dropped.load()
-                  << '\n';
+                  << " NavMs(maxFrame)=" << windowNavigationMaxMs
+                  << " NavBuildMs(maxFrame)=" << windowNavBuildMaxMs
+                  << " NavRoutes/Deferred=" << windowNavRoutes << '/' << windowNavDeferred
+                  << " | MeshNew=" << windowNew << " MeshLoad=" << windowLoads
+                  << " | LogDropped=" << writer.dropped.load() << '\n';
         intervals.clear();
         draws.clear();
         swaps.clear();
@@ -418,6 +422,8 @@ struct PerformanceLog::Impl
         windowUpdates = 0;
         windowUpdateMs = 0;
         windowSortMs = windowDepthPrepareMs = windowNavigationMaxMs = 0;
+        windowNavBuildMaxMs = 0;
+        windowNavRoutes = windowNavDeferred = 0;
         windowStart = end;
         return row.str();
     }
@@ -586,6 +592,10 @@ void PerformanceLog::RecordFrame(Renderer& renderer,
     p.windowDepthPrepareMs += CpuProfile.milliseconds[size_t(CpuMetric::DepthPrepare)];
     p.windowNavigationMaxMs =
         std::max(p.windowNavigationMaxMs, CpuProfile.milliseconds[size_t(CpuMetric::Navigation)]);
+    p.windowNavBuildMaxMs = std::max(p.windowNavBuildMaxMs,
+                                     CpuProfile.milliseconds[size_t(CpuMetric::NavigationBuild)]);
+    p.windowNavRoutes += CpuProfile.calls[size_t(CpuMetric::NavigationRoute)];
+    p.windowNavDeferred += CpuProfile.calls[size_t(CpuMetric::NavigationDeferred)];
     p.windowNew += c.generated;
     p.windowLoads += c.diskLoaded;
     CsvRow row(!p.frameHeader);

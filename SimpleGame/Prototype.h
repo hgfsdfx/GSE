@@ -37,6 +37,7 @@ class Prototype
     void EnsurePresentationActors();
     void PrepareDepthBuildings();
     double ActorDepth(const Actor& actor) const;
+    bool ActorInView(const Actor& actor) const;
     void DrawMarkers();
     void DrawTraffic(const TrafficActor& actor);
     void DrawSmartphone(const SmartphoneActor& actor);

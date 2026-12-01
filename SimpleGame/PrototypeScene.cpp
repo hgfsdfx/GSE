@@ -174,6 +174,53 @@ void Prototype::BindActorRenderers()
     {
         return ActorDepth(actor);
     };
+    actorRenderer_.inView = [this](const Actor& actor)
+    {
+        return ActorInView(actor);
+    };
+}
+
+bool Prototype::ActorInView(const Actor& actor) const
+{
+    if (dynamic_cast<const GroupActor*>(&actor))
+    {
+        return false;
+    }
+    if (dynamic_cast<const PresentationActor*>(&actor) || dynamic_cast<const ModelActor*>(&actor))
+    {
+        return true;
+    }
+    const auto position = actor.WorldPosition();
+    double x = position.x, y = position.y, width = 0, depth = 0;
+    float height = 0;
+    if (const auto* building = dynamic_cast<const BuildingActor*>(&actor))
+    {
+        width = building->shape.width;
+        depth = building->shape.depth;
+        height = building->shape.height + 60;
+    }
+    else if (dynamic_cast<const GroundActor*>(&actor))
+    {
+        width = depth = World::ChunkSize;
+    }
+    else if (dynamic_cast<const TownActor*>(&actor))
+    {
+        x -= 700;
+        y -= 700;
+        width = depth = 1400;
+    }
+    else
+    {
+        const auto p = Project(x, y);
+        const float margin = 200 * zoom_;
+        return p.x >= -margin && p.x <= r_.Width() + margin && p.y >= -margin
+               && p.y <= r_.Height() + margin;
+    }
+    const float left = Project(x, y + depth).x;
+    const float right = Project(x + width, y).x;
+    const float top = Project(x, y, height).y;
+    const float bottom = Project(x + width, y + depth).y;
+    return right >= -40 && left <= r_.Width() + 40 && bottom >= -40 && top <= r_.Height() + 40;
 }
 
 void Prototype::EnsurePresentationActors()
@@ -209,11 +256,15 @@ void Prototype::PrepareDepthBuildings()
     const CpuProfileScope profile(CpuMetric::DepthPrepare);
     // Snapshot once per Draw: actor transforms and visibility may change between frames.
     // Store values, not actor pointers that could outlive scene destruction.
-    depthBuildings_.clear();
+    for (auto& entry : depthBuildings_)
+    {
+        entry.second.clear();
+    }
     const auto& scene = level_.Scene();
     for (const auto& actor : scene.Actors<BuildingActor>())
     {
-        if (!scene.IsActive(actor.Id()) || !scene.IsVisible(actor.Id()))
+        if (!actor.active || !actor.visible || !ActorInView(actor) || !scene.IsActive(actor.Id())
+            || !scene.IsVisible(actor.Id()))
         {
             continue;
         }
@@ -229,6 +280,17 @@ void Prototype::PrepareDepthBuildings()
             {
                 depthBuildings_[{x, y}].push_back(building);
             }
+        }
+    }
+    for (auto it = depthBuildings_.begin(); it != depthBuildings_.end();)
+    {
+        if (it->second.empty())
+        {
+            it = depthBuildings_.erase(it);
+        }
+        else
+        {
+            ++it;
         }
     }
 }

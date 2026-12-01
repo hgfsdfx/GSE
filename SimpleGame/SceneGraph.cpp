@@ -185,26 +185,46 @@ void SceneGraph::Clear()
 
 bool SceneGraph::IsActive(ActorId id) const
 {
-    for (auto actor = Find(id); actor; actor = Find(actor->Parent()))
+    auto actor = Find(id);
+    if (!actor)
+    {
+        return false;
+    }
+    while (actor)
     {
         if (!actor->active)
         {
             return false;
         }
+        if (!actor->Parent())
+        {
+            break;
+        }
+        actor = Find(actor->Parent());
     }
-    return Find(id) != nullptr;
+    return true;
 }
 
 bool SceneGraph::IsVisible(ActorId id) const
 {
-    for (auto actor = Find(id); actor; actor = Find(actor->Parent()))
+    auto actor = Find(id);
+    if (!actor)
+    {
+        return false;
+    }
+    while (actor)
     {
         if (!actor->visible)
         {
             return false;
         }
+        if (!actor->Parent())
+        {
+            break;
+        }
+        actor = Find(actor->Parent());
     }
-    return Find(id) != nullptr;
+    return true;
 }
 
 void SceneGraph::Update(UpdatePhase phase, float dt, ActorUpdateContext& context)
@@ -234,33 +254,36 @@ void SceneGraph::Render(RenderLayer layer, ActorRenderContext& context)
 
     struct Entry
     {
-        ActorId id;
+        Actor* actor;
         double depth;
     };
 
     std::vector<Entry> order;
+    order.reserve(actors_.size());
     for (const auto& entry : actors_)
     {
-        if (entry.second->renderLayer == layer && IsActive(entry.first) && IsVisible(entry.first))
+        if (entry.second->renderLayer == layer && entry.second->active && entry.second->visible
+            && (!context.inView || context.inView(*entry.second)) && IsActive(entry.first)
+            && IsVisible(entry.first))
         {
-            order.push_back({entry.first,
+            order.push_back({entry.second.get(),
                              context.depth ? context.depth(*entry.second) : entry.second->Depth()});
         }
     }
-    std::stable_sort(order.begin(),
-                     order.end(),
-                     [](const Entry& a, const Entry& b)
-                     {
-                         return a.depth < b.depth;
-                     });
+    std::sort(order.begin(),
+              order.end(),
+              [](const Entry& a, const Entry& b)
+              {
+                  return a.depth != b.depth ? a.depth < b.depth : a.actor->Id() < b.actor->Id();
+              });
     RecordCpuMetric(CpuMetric::SceneSort, sortStart);
     const CpuProfileScope renderProfile(CpuMetric::SceneRender);
     const TraversalGuard guard(traversals_);
     for (const auto& entry : order)
     {
-        if (IsActive(entry.id) && IsVisible(entry.id))
+        if (IsActive(entry.actor->Id()) && IsVisible(entry.actor->Id()))
         {
-            Find(entry.id)->Render(context);
+            entry.actor->Render(context);
         }
     }
 }

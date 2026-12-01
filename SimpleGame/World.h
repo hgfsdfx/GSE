@@ -37,6 +37,7 @@ class World
       public:
 
         bool CanWalk(WorldPoint point) const;
+        bool ClearPath(WorldPoint from, WorldPoint to) const;
 
       private:
 
@@ -45,6 +46,12 @@ class World
     };
 
     WalkabilitySnapshot CaptureWalkability() const;
+
+    uint64_t CollisionRevision() const
+    {
+        return collisionRevision_;
+    }
+
     Device NearestDevice(WorldPoint point, bool bossJammerAvailable = false) const;
     bool CameraReporting(const Device& device) const;
     bool CameraDetects(WorldPoint point) const;
@@ -80,6 +87,8 @@ class World
     void SpawnChunkActors(Chunk& chunk);
     SceneGraph* scene_ = nullptr;
     std::map<ChunkKey, std::vector<uint64_t>> colliders_;
+    std::vector<std::pair<uint64_t, Building>> colliderGeometry_;
+    uint64_t collisionRevision_ = 0;
     std::map<ChunkKey, Chunk> chunks_;
     std::map<ChunkKey, ChunkChanges> changes_;
     bool saveWarning_ = false;

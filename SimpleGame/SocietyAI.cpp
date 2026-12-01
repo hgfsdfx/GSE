@@ -3,6 +3,7 @@
 #include "SceneGraph.h"
 #include "NavigationGrid.h"
 #include "GameMath.h"
+#include "ProfileMetrics.h"
 #include <algorithm>
 #include <cmath>
 using GameMath::Distance;
@@ -16,7 +17,7 @@ void Society::SetDestination(NpcActor& npc, WorldPoint point)
     npc.routeStep = 0;
     npc.localRoute.clear();
     npc.localRouteStep = 0;
-    npc.localRouteRetry = 0;
+    npc.localRouteRetry = .02f * (npc.identity % 20);
     npc.work = 0;
 }
 
@@ -75,13 +76,27 @@ bool Society::Travel(NpcActor& npc, float dt, ActorUpdateContext& context)
     {
         if (npc.localRouteRetry <= 0)
         {
-            npc.localRoute.clear();
-            if (!context.navigation.ClearPath(context.world, point, goal))
+            if (context.navigation.ClearPath(context.world, point, goal))
+            {
+                npc.localRoute.clear();
+                npc.localRouteStep = 0;
+                npc.localRouteRetry = 1.5f + .03f * (npc.identity % 10);
+            }
+            else if (context.navigation.RouteSearchAvailable())
             {
                 npc.localRoute = context.navigation.FindRoute(point, goal, context.world);
+                npc.localRouteStep = 0;
+                npc.localRouteRetry = 1.5f + .03f * (npc.identity % 10);
             }
-            npc.localRouteStep = 0;
-            npc.localRouteRetry = 1.5f + .03f * (npc.identity % 10);
+            else
+            {
+                // Keep following the cached detour while waiting for a search slot.
+                npc.localRouteRetry = .04f + .01f * (npc.identity % 7);
+                if (ProfilingEnabled)
+                {
+                    ++CpuProfile.calls[size_t(CpuMetric::NavigationDeferred)];
+                }
+            }
         }
         while (npc.localRouteStep < npc.localRoute.size()
                && Distance(point, npc.localRoute[npc.localRouteStep]) < 5)

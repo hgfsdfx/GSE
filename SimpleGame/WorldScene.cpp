@@ -4,6 +4,7 @@
 #include "SceneGraph.h"
 #include "WorldActors.h"
 #include <cmath>
+#include <algorithm>
 
 World::WalkabilitySnapshot World::CaptureWalkability() const
 {
@@ -79,6 +80,63 @@ bool World::WalkabilitySnapshot::CanWalk(WorldPoint point) const
     return true;
 }
 
+bool World::WalkabilitySnapshot::ClearPath(WorldPoint from, WorldPoint to) const
+{
+    const int64_t left = int64_t(std::floor(std::min(from.x, to.x) / ChunkSize));
+    const int64_t right = int64_t(std::floor(std::max(from.x, to.x) / ChunkSize));
+    const int64_t top = int64_t(std::floor(std::min(from.y, to.y) / ChunkSize));
+    const int64_t bottom = int64_t(std::floor(std::max(from.y, to.y) / ChunkSize));
+    for (auto y = top; y <= bottom; ++y)
+    {
+        for (auto x = left; x <= right; ++x)
+        {
+            const auto bucket = chunks_.find({x, y});
+            if (bucket == chunks_.end())
+            {
+                return false;
+            }
+            for (const auto& b : bucket->second)
+            {
+                double enter = 0, leave = 1;
+                const double start[] = {from.x, from.y}, delta[] = {to.x - from.x, to.y - from.y};
+                const double low[] = {b.x - 8, b.y - 8};
+                const double high[] = {b.x + b.width + 8, b.y + b.depth + 8};
+                bool intersects = true;
+                for (int axis = 0; axis < 2; ++axis)
+                {
+                    if (std::abs(delta[axis]) < .00001)
+                    {
+                        if (start[axis] <= low[axis] || start[axis] >= high[axis])
+                        {
+                            intersects = false;
+                            break;
+                        }
+                        continue;
+                    }
+                    double first = (low[axis] - start[axis]) / delta[axis];
+                    double last = (high[axis] - start[axis]) / delta[axis];
+                    if (first > last)
+                    {
+                        std::swap(first, last);
+                    }
+                    enter = std::max(enter, first);
+                    leave = std::min(leave, last);
+                    if (enter >= leave)
+                    {
+                        intersects = false;
+                        break;
+                    }
+                }
+                if (intersects)
+                {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
 void World::BindScene(SceneGraph* scene)
 {
     if (scene_ == scene)
@@ -127,25 +185,43 @@ void World::SpawnChunkActors(Chunk& chunk)
 void World::RefreshColliders()
 {
     const CpuProfileScope profile(CpuMetric::CollisionRefresh);
-    colliders_.clear();
-    if (!scene_)
+    std::vector<std::pair<uint64_t, Building>> geometry;
+    if (scene_)
+    {
+        geometry.reserve(scene_->Count<BuildingActor>());
+        for (const auto& actor : scene_->Actors<BuildingActor>())
+        {
+            if (scene_->IsActive(actor.Id()))
+            {
+                geometry.push_back({actor.Id(), actor.Geometry()});
+            }
+        }
+    }
+    bool changed = geometry.size() != colliderGeometry_.size();
+    for (size_t i = 0; !changed && i < geometry.size(); ++i)
+    {
+        const auto& a = geometry[i].second;
+        const auto& b = colliderGeometry_[i].second;
+        changed = geometry[i].first != colliderGeometry_[i].first || a.x != b.x || a.y != b.y
+                  || a.width != b.width || a.depth != b.depth || a.height != b.height;
+    }
+    if (!changed)
     {
         return;
     }
-    for (const auto& actor : scene_->Actors<BuildingActor>())
+    colliderGeometry_ = std::move(geometry);
+    ++collisionRevision_;
+    colliders_.clear();
+    for (const auto& entry : colliderGeometry_)
     {
-        if (!scene_->IsActive(actor.Id()))
-        {
-            continue;
-        }
-        const auto geometry = actor.Geometry();
+        const auto& geometry = entry.second;
         const auto first = KeyAt({geometry.x - 8, geometry.y - 8});
         const auto last = KeyAt({geometry.x + geometry.width + 8, geometry.y + geometry.depth + 8});
         for (auto y = first.y; y <= last.y; ++y)
         {
             for (auto x = first.x; x <= last.x; ++x)
             {
-                colliders_[{x, y}].push_back(actor.Id());
+                colliders_[{x, y}].push_back(entry.first);
             }
         }
     }

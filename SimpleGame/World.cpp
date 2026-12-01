@@ -418,6 +418,7 @@ void World::Stream(WorldPoint player, int radius)
     const CpuProfileScope profile(CpuMetric::WorldStream);
     const ChunkKey center = KeyAt(player);
     bool addedChunks = false;
+    bool removedChunks = false;
     for (auto it = chunks_.begin(); it != chunks_.end();)
     {
         if (std::abs(it->first.x - center.x) > radius || std::abs(it->first.y - center.y) > radius)
@@ -427,6 +428,7 @@ void World::Stream(WorldPoint player, int radius)
                 scene_->Destroy(it->second.actorRoot);
             }
             it = chunks_.erase(it);
+            removedChunks = true;
         }
         else
         {
@@ -448,6 +450,10 @@ void World::Stream(WorldPoint player, int radius)
                 }
             }
         }
+    }
+    if (addedChunks || removedChunks)
+    {
+        ++collisionRevision_;
     }
     RefreshColliders();
     if (scene_ && addedChunks)
@@ -743,6 +749,8 @@ void World::ConfigureLevelOne(uint64_t seed)
         }
     }
     colliders_.clear();
+    colliderGeometry_.clear();
+    ++collisionRevision_;
     generationSeed_ = seed;
     levelOne_ = true;
     chunks_.clear();

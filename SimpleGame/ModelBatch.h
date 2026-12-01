@@ -36,6 +36,7 @@ class ModelBatch
     std::vector<ModelVertex> vertices_;
     std::vector<ModelMath::Vec4> bones_;
     std::map<std::string, Surface> meshes_;
+    std::map<const ModelAppearance*, std::vector<Surface>> staticSurfaces_;
     std::set<std::string> rejected_;
     std::filesystem::path directory_;
     uint64_t diskBytes_ = 0;

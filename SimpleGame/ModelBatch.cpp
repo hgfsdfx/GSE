@@ -252,6 +252,10 @@ bool ModelBatch::Geometry(const ModelSurface& surface, Surface& output)
 
 size_t ModelBatch::RequiredTexels(const ModelAppearance& appearance) const
 {
+    if (staticSurfaces_.count(&appearance))
+    {
+        return 0;
+    }
     size_t result = 0;
     for (const auto& part : appearance.parts)
     {
@@ -275,6 +279,12 @@ bool ModelBatch::Prepare(const ModelAppearance& appearance,
                          bool loop,
                          std::vector<Surface>& surfaces)
 {
+    const auto cached = staticSurfaces_.find(&appearance);
+    if (cached != staticSurfaces_.end())
+    {
+        surfaces = cached->second;
+        return true;
+    }
     if (appearance.parts.empty() || !Fits(RequiredTexels(appearance)))
     {
         return false;
@@ -327,6 +337,17 @@ bool ModelBatch::Prepare(const ModelAppearance& appearance,
             surfaces.push_back(draw);
         }
     }
+    const bool staticPose = !appearance.animation
+                            && std::all_of(appearance.parts.begin(),
+                                           appearance.parts.end(),
+                                           [](const ModelPart& part)
+                                           {
+                                               return part.asset->clips.empty();
+                                           });
+    if (staticPose)
+    {
+        staticSurfaces_.emplace(&appearance, surfaces);
+    }
     return true;
 }
 
@@ -349,6 +370,7 @@ void ModelBatch::Bind()
 void ModelBatch::Clear()
 {
     bones_.clear();
+    staticSurfaces_.clear();
 }
 
 size_t ModelBatch::UploadBytes() const

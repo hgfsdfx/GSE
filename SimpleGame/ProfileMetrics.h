@@ -22,6 +22,9 @@ enum class CpuMetric
     DepthPrepare,
     NavigationSnapshot,
     NpcSimulation,
+    NavigationBuild,
+    NavigationRoute,
+    NavigationDeferred,
     Count
 };
 inline constexpr std::array<const char*, size_t(CpuMetric::Count)> CpuMetricNames = {
@@ -37,7 +40,10 @@ inline constexpr std::array<const char*, size_t(CpuMetric::Count)> CpuMetricName
     "cache_upload",
     "depth_prepare",
     "navigation_snapshot",
-    "npc_simulation"};
+    "npc_simulation",
+    "navigation_build",
+    "navigation_route",
+    "navigation_deferred"};
 
 struct CpuProfileCounters
 {

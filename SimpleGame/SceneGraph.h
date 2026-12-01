@@ -151,6 +151,7 @@ class SceneGraph
                                 {
                                     return dynamic_cast<const T*>(actor) != nullptr;
                                 });
+        result.actors_.reserve(ids.size());
         for (auto id : ids)
         {
             if (auto actor = dynamic_cast<T*>(Find(id)))
@@ -169,6 +170,7 @@ class SceneGraph
                                 {
                                     return dynamic_cast<const T*>(actor) != nullptr;
                                 });
+        result.actors_.reserve(ids.size());
         for (auto id : ids)
         {
             if (auto actor = dynamic_cast<const T*>(Find(id)))

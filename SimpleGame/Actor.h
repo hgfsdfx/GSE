@@ -83,6 +83,7 @@ class ActorRenderContext
 
     void Draw(const Actor& actor) const;
     std::function<double(const Actor&)> depth;
+    std::function<bool(const Actor&)> inView;
 
   private:
 

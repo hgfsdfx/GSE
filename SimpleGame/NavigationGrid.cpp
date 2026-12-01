@@ -53,19 +53,58 @@ bool NavigationGrid::ClearPath(const World& world, WorldPoint a, WorldPoint b) c
 void NavigationGrid::BuildFlow(const World& world, WorldPoint player)
 {
     const CpuProfileScope profile(CpuMetric::Navigation);
-    const auto collision = world.CaptureWalkability();
-    // Keep a bounded navigation grid around the player throughout the endless city.
-    flowOrigin_ = {std::floor(player.x / CellSize) * CellSize - DistrictSize / 2,
-                   std::floor(player.y / CellSize) * CellSize - DistrictSize / 2};
+    const CpuProfileScope buildProfile(CpuMetric::NavigationBuild);
+    const WorldPoint origin{std::floor(player.x / CellSize) * CellSize - DistrictSize / 2,
+                            std::floor(player.y / CellSize) * CellSize - DistrictSize / 2};
+    if (!topologyReady_ || origin.x != flowOrigin_.x || origin.y != flowOrigin_.y
+        || collisionRevision_ != world.CollisionRevision())
+    {
+        flowOrigin_ = origin;
+        const auto collision = world.CaptureWalkability();
+        edges_.fill(0);
+        for (int cell = 0; cell < GridSide * GridSide; ++cell)
+        {
+            walkable_[cell] = collision.CanWalk(CellCenter(cell));
+        }
+        for (int cell = 0; cell < GridSide * GridSide; ++cell)
+        {
+            if (!walkable_[cell])
+            {
+                continue;
+            }
+            for (int direction = 0; direction < 2; ++direction)
+            {
+                const int next = cell + (direction == 0 ? 1 : GridSide);
+                if ((direction == 0 && cell % GridSide == GridSide - 1)
+                    || next >= GridSide * GridSide || !walkable_[next])
+                {
+                    continue;
+                }
+                if (collision.ClearPath(CellCenter(cell), CellCenter(next)))
+                {
+                    edges_[cell] |= uint8_t(1 << direction);
+                    edges_[next] |= uint8_t(1 << (direction + 2));
+                }
+            }
+        }
+        topologyReady_ = true;
+        collisionRevision_ = world.CollisionRevision();
+    }
     distance_.fill(-1);
     int goal = -1;
     double closest = 90;
+    const int playerCell = CellAt(player);
     for (int cell = 0; cell < GridSide * GridSide; ++cell)
     {
-        const auto position = CellCenter(cell);
-        walkable_[cell] = collision.CanWalk(position);
-        const double distance = Distance(position, player);
-        if (walkable_[cell] && distance < closest && IsPathClear(collision, position, player))
+        if (!walkable_[cell]
+            || (playerCell >= 0
+                && (std::abs(cell % GridSide - playerCell % GridSide) > 3
+                    || std::abs(cell / GridSide - playerCell / GridSide) > 3)))
+        {
+            continue;
+        }
+        const double distance = Distance(CellCenter(cell), player);
+        if (distance < closest && ClearPath(world, CellCenter(cell), player))
         {
             goal = cell;
             closest = distance;
@@ -75,27 +114,25 @@ void NavigationGrid::BuildFlow(const World& world, WorldPoint player)
     {
         return;
     }
-    std::queue<int> queue;
-    queue.push(goal);
+    std::array<int, GridSide * GridSide> queue;
+    size_t tail = 1;
+    queue[0] = goal;
     distance_[goal] = 0;
-    while (!queue.empty())
+    const int offsets[] = {1, GridSide, -1, -GridSide};
+    for (size_t head = 0; head < tail; ++head)
     {
-        const int cell = queue.front();
-        queue.pop();
-        const int x = cell % GridSide, y = cell / GridSide;
-        for (const auto& offset : {std::pair<int, int>{1, 0}, {-1, 0}, {0, 1}, {0, -1}})
+        const int cell = queue[head];
+        for (int direction = 0; direction < 4; ++direction)
         {
-            const int nx = x + offset.first, ny = y + offset.second;
-            if (nx < 0 || ny < 0 || nx >= GridSide || ny >= GridSide)
+            if (!(edges_[cell] & (1 << direction)))
             {
                 continue;
             }
-            const int next = ny * GridSide + nx;
-            if (walkable_[next] && distance_[next] < 0
-                && IsPathClear(collision, CellCenter(cell), CellCenter(next)))
+            const int next = cell + offsets[direction];
+            if (distance_[next] < 0)
             {
                 distance_[next] = distance_[cell] + 1;
-                queue.push(next);
+                queue[tail++] = next;
             }
         }
     }
@@ -139,13 +176,25 @@ std::vector<WorldPoint> NavigationGrid::FindRoute(WorldPoint from,
                                                   WorldPoint goal,
                                                   const World& world) const
 {
-    const CpuProfileScope profile(CpuMetric::Navigation);
-    // The shared flow follows the real player. A guard searching a stale report
-    // must route to the recorded coordinate instead.
     if (Distance(from, goal) < 450 && ClearPath(world, from, goal))
     {
         return {goal};
     }
+    if (!topologyReady_ || CellAt(from) < 0 || CellAt(goal) < 0)
+    {
+        return {};
+    }
+    if (!RouteSearchAvailable())
+    {
+        if (ProfilingEnabled)
+        {
+            ++CpuProfile.calls[size_t(CpuMetric::NavigationDeferred)];
+        }
+        return {};
+    }
+    --routeSearchesLeft_;
+    const CpuProfileScope profile(CpuMetric::Navigation);
+    const CpuProfileScope routeProfile(CpuMetric::NavigationRoute);
     auto entrance = [&](WorldPoint point)
     {
         const int cell = CellAt(point);
@@ -189,16 +238,15 @@ std::vector<WorldPoint> NavigationGrid::FindRoute(WorldPoint from,
     for (size_t head = 0; head < tail && previous[end] < 0; ++head)
     {
         const int cell = queue[head];
-        for (const auto& offset : {std::pair<int, int>{1, 0}, {-1, 0}, {0, 1}, {0, -1}})
+        const int offsets[] = {1, GridSide, -1, -GridSide};
+        for (int direction = 0; direction < 4; ++direction)
         {
-            const int x = cell % GridSide + offset.first, y = cell / GridSide + offset.second;
-            if (x < 0 || y < 0 || x >= GridSide || y >= GridSide)
+            if (!(edges_[cell] & (1 << direction)))
             {
                 continue;
             }
-            const int next = y * GridSide + x;
-            if (previous[next] < 0 && walkable_[next]
-                && ClearPath(world, CellCenter(cell), CellCenter(next)))
+            const int next = cell + offsets[direction];
+            if (previous[next] < 0)
             {
                 previous[next] = cell;
                 queue[tail++] = next;
