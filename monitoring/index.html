@@ -1,42 +1,531 @@
 <!doctype html>
 <html lang="ko">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>녹스 · 월드 모니터</title>
-  <link rel="stylesheet" href="/dashboard.css">
-  <script src="/dashboard.js" defer></script>
-</head>
-<body>
-  <header>
-    <div><span class="eyebrow">NIGHT PROTOCOL / WORLD OBSERVATORY</span><h1>녹스 월드 모니터</h1></div>
-    <div class="connection"><span id="status" class="badge waiting" role="status">연결 대기</span><span id="updated">게임 상태를 기다리고 있습니다</span></div>
-  </header>
-  <main>
-    <p id="message" class="message">게임을 실행한 뒤 상태 수신을 기다려 주세요.</p>
-    <section id="metrics" class="metrics" aria-label="월드 주요 지표"></section>
-    <div class="section-title"><h2>마을 현황</h2><span>소속 주민 집계 · 현장 인원은 방문자 포함</span></div>
-    <section id="towns" class="towns" aria-label="마을별 전체 상태"></section>
-    <section class="overview">
-      <article class="panel"><div class="section-title"><h2>월드 위치</h2><span class="legend">● <i class="cyan">NPC</i>　● <i class="pink">몹</i>　● <i class="gold">플레이어</i></span></div><canvas id="map" aria-label="마을, NPC와 몬스터 위치 지도"></canvas><p class="caption">원: 마을 방어 구역 · 파란 테두리: 선택한 NPC · 표시 범위는 자동 조정</p></article>
-      <article class="panel"><div class="section-title"><h2>개체 수 추이</h2><span>최근 120회 수신</span></div><canvas id="history" aria-label="NPC와 몬스터 개체 수 추이"></canvas><p class="caption">청록: NPC · 분홍: 몹 · 페이지를 연 이후 기록</p><h3>월드 활동</h3><div id="activity" class="activity"></div><ul id="news" class="news"></ul></article>
-    </section>
-    <div class="section-title"><h2>NPC 상태</h2><span id="visible-count">0명 표시</span></div>
-    <section class="panel">
-      <div class="filters">
-        <label>검색<input id="search" type="search" placeholder="이름 또는 NPC 번호"></label>
-        <label>소속 마을<select id="town-filter"><option value="">전체 마을</option></select></label>
-        <label>직업<select id="job-filter"><option value="">전체 직업</option></select></label>
-        <label>상태<select id="health-filter"><option value="">전체 상태</option><option value="low">체력 30% 미만</option><option value="combat">전투 중</option><option value="outside">마을 밖</option><option value="dead">사망 / 부활 대기</option></select></label>
-        <label>정렬<select id="sort"><option value="id">번호순</option><option value="health">체력 낮은 순</option><option value="credits">자산 많은 순</option><option value="insight">깨달음 높은 순</option></select></label>
-        <button id="download" disabled>JSON 저장</button>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>
+      녹스 · 월드 모니터
+    </title>
+    <link rel="stylesheet" href="./dashboard.css">
+    <script src="./dashboard.js" defer>
+    </script>
+  </head>
+  <body>
+    <a class="skip-link" href="#content">
+      본문으로 이동
+    </a>
+    <aside class="sidebar" aria-label="모니터 메뉴">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          N
+        </span>
+        <div>
+          <strong>
+            녹스
+          </strong>
+          <span>
+            월드 모니터
+          </span>
+        </div>
       </div>
-      <div class="npc-layout">
-        <div class="table-wrap"><table><thead><tr><th>NPC</th><th>마을 / 직업</th><th>행동</th><th>체력</th><th>크레딧</th><th>부품</th><th>깨달음</th><th>위치</th></tr></thead><tbody id="npc-rows"></tbody></table><p id="empty" class="caption">수신된 NPC가 없습니다.</p></div>
-        <aside id="detail" class="detail" aria-live="polite"><h3>NPC 상세</h3><p>목록에서 주민을 선택하세요.</p></aside>
+      <p class="nav-label">
+        모니터링
+      </p>
+      <nav aria-label="화면 선택">
+        <button class="nav-item active" data-page="overview" aria-current="page">
+          <span>
+            전체 현황
+          </span>
+          <span aria-hidden="true">
+            ◫
+          </span>
+        </button>
+        <button class="nav-item" data-page="npcs">
+          <span>
+            NPC 상태
+          </span>
+          <span id="nav-npcs">
+            —
+          </span>
+        </button>
+        <button class="nav-item" data-page="towns">
+          <span>
+            마을 현황
+          </span>
+          <span id="nav-towns">
+            —
+          </span>
+        </button>
+        <button class="nav-item" data-page="monsters">
+          <span>
+            몬스터 현황
+          </span>
+          <span id="nav-monsters">
+            —
+          </span>
+        </button>
+      </nav>
+      <div class="sidebar-bottom">
+        <span class="nav-label">
+          데이터 연결
+        </span>
+        <strong id="source-label">
+          로컬 서버
+        </strong>
+        <p>
+          JSON 상태를 0.5초마다
+          <br>
+          자동으로 수신합니다.
+        </p>
+        <button id="import-json" class="secondary">
+          JSON 파일 열기
+        </button>
+        <input id="json-file" type="file" accept=".json,application/json" hidden>
+        <button id="download" class="secondary" disabled>
+          현재 JSON 저장
+        </button>
+        <a id="server-link" class="server-link" href="http://127.0.0.1:8765/">
+          로컬 모니터 열기
+        </a>
       </div>
-    </section>
-  </main>
-  <footer><span>로컬 JSON 수신 · 0.5초 간격</span><span id="sequence">수신 대기</span></footer>
-</body>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">
+            실시간 월드 관측
+          </p>
+          <h1 id="page-title">
+            전체 현황
+          </h1>
+        </div>
+        <div class="connection">
+          <span id="status" class="badge waiting" role="status">
+            연결 대기
+          </span>
+          <span id="updated">
+            수신된 데이터가 없습니다
+          </span>
+        </div>
+        <button id="resume-live" class="secondary">
+          다시 연결
+        </button>
+      </header>
+      <main id="content">
+        <section id="connection-help" class="connection-help" hidden aria-label="연결 안내">
+          <strong>
+            실시간 모니터 연결 방법
+          </strong>
+          <p>
+            게임을 실행하고 프로젝트 폴더의 PowerShell에서 아래 명령을 실행하세요. 서버 없이 확인하려면 저장된 JSON 파일을 열 수 있습니다.
+          </p>
+          <code>
+            powershell -File .\tools\start_monitor.ps1
+          </code>
+          <a href="http://127.0.0.1:8765/">
+            http://127.0.0.1:8765 열기
+          </a>
+        </section>
+        <div class="notice">
+          <span id="message">
+            게임의 JSON 상태 메시지를 기다리고 있습니다.
+          </span>
+          <span id="sequence">
+            수신 대기
+          </span>
+        </div>
+        <section id="metrics" class="metrics" aria-label="개체 수와 월드 주요 지표">
+          <article class="metric">
+            <div class="label">
+              전체 NPC
+            </div>
+            <div class="value">
+              —
+            </div>
+            <small>
+              JSON 수신 대기
+            </small>
+          </article>
+          <article class="metric">
+            <div class="label">
+              전체 몬스터
+            </div>
+            <div class="value">
+              —
+            </div>
+            <small>
+              JSON 수신 대기
+            </small>
+          </article>
+          <article class="metric">
+            <div class="label">
+              주의가 필요한 NPC
+            </div>
+            <div class="value">
+              —
+            </div>
+            <small>
+              체력 부족 · 사망
+            </small>
+          </article>
+          <article class="metric">
+            <div class="label">
+              마을
+            </div>
+            <div class="value">
+              —
+            </div>
+            <small>
+              JSON 수신 대기
+            </small>
+          </article>
+        </section>
+        <section id="page-overview" class="page" aria-label="전체 현황">
+          <div class="overview-grid">
+            <article class="panel">
+              <div class="section-title">
+                <div>
+                  <h2>
+                    마을별 개체 현황
+                  </h2>
+                  <p>
+                    소속 인원과 현재 머무는 인원을 구분합니다.
+                  </p>
+                </div>
+                <button class="text-button" data-page="towns">
+                  전체 마을 보기
+                </button>
+              </div>
+              <div class="table-wrap compact">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>
+                        마을
+                      </th>
+                      <th>
+                        소속 NPC
+                      </th>
+                      <th>
+                        생존
+                      </th>
+                      <th>
+                        현재 인원
+                      </th>
+                      <th>
+                        주민 체력 비율
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody id="town-summary">
+                  </tbody>
+                </table>
+                <p id="town-empty" class="empty-state">
+                  JSON이 수신되면 마을별 인원이 표시됩니다.
+                </p>
+              </div>
+            </article>
+            <article class="panel">
+              <div class="section-title">
+                <div>
+                  <h2>
+                    확인이 필요한 상태
+                  </h2>
+                  <p>
+                    인원 기준과 주민 체력을 확인합니다.
+                  </p>
+                </div>
+              </div>
+              <div id="alerts" class="alerts">
+                <p class="empty-state">
+                  상태 메시지 수신 대기
+                </p>
+              </div>
+            </article>
+          </div>
+          <div class="overview-grid">
+            <article class="panel">
+              <div class="section-title">
+                <div>
+                  <h2>
+                    월드 위치
+                  </h2>
+                  <p>
+                    NPC · 몬스터 · 플레이어의 현재 위치
+                  </p>
+                </div>
+                <select id="map-focus" aria-label="지도 표시 범위">
+                  <option value="world">
+                    전체 월드
+                  </option>
+                  <option value="player">
+                    플레이어 주변
+                  </option>
+                  <option value="selected">
+                    선택한 NPC 주변
+                  </option>
+                </select>
+              </div>
+              <canvas id="map" aria-label="마을, NPC와 몬스터 위치 지도">
+              </canvas>
+              <p class="caption legend">
+                <span class="cyan">
+                  ● NPC
+                </span>
+                <span class="pink">
+                  ● 몬스터
+                </span>
+                <span class="gold">
+                  ● 플레이어
+                </span>
+                <span>
+                  테두리: 선택 NPC · 원: 마을 보호 범위
+                </span>
+              </p>
+            </article>
+            <article class="panel">
+              <div class="section-title">
+                <div>
+                  <h2>
+                    개체 수 추이
+                  </h2>
+                  <p>
+                    최근 120회 수신 · 이 화면을 연 이후의 기록
+                  </p>
+                </div>
+              </div>
+              <canvas id="history" aria-label="NPC와 몬스터 개체 수 추이">
+              </canvas>
+              <p class="caption">
+                <span class="cyan">
+                  NPC
+                </span>
+                ·
+                <span class="pink">
+                  몬스터
+                </span>
+              </p>
+            </article>
+          </div>
+          <article class="panel">
+            <div class="section-title">
+              <h2>
+                월드 활동
+              </h2>
+            </div>
+            <div id="activity" class="activity">
+            </div>
+            <ul id="news" class="news">
+              <li>
+                수신된 이벤트가 없습니다.
+              </li>
+            </ul>
+          </article>
+        </section>
+        <section id="page-npcs" class="page" hidden aria-label="NPC 상태">
+          <article class="panel">
+            <div class="section-title">
+              <div>
+                <h2>
+                  NPC 목록
+                </h2>
+                <p id="visible-count">
+                  수신 대기
+                </p>
+              </div>
+              <button id="clear-filters" class="secondary">
+                필터 초기화
+              </button>
+            </div>
+            <div class="filters">
+              <label class="search-label">
+                이름 · 번호 검색
+                <input id="search" type="search" placeholder="예: 사냥꾼 또는 79">
+              </label>
+              <label>
+                소속 마을
+                <select id="town-filter">
+                  <option value="">
+                    전체 마을
+                  </option>
+                </select>
+              </label>
+              <label>
+                직업
+                <select id="job-filter">
+                  <option value="">
+                    전체 직업
+                  </option>
+                </select>
+              </label>
+              <label>
+                상태
+                <select id="health-filter">
+                  <option value="">
+                    전체 상태
+                  </option>
+                  <option value="low">
+                    체력 30% 미만
+                  </option>
+                  <option value="combat">
+                    교전 중
+                  </option>
+                  <option value="outside">
+                    마을 밖
+                  </option>
+                  <option value="dead">
+                    사망 / 부활 대기
+                  </option>
+                </select>
+              </label>
+              <label>
+                정렬
+                <select id="sort">
+                  <option value="id">
+                    번호순
+                  </option>
+                  <option value="health">
+                    체력 낮은 순
+                  </option>
+                  <option value="credits">
+                    자산 많은 순
+                  </option>
+                  <option value="insight">
+                    깨달음 높은 순
+                  </option>
+                </select>
+              </label>
+            </div>
+            <div class="npc-layout">
+              <div class="table-wrap npc-table">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>
+                        NPC
+                      </th>
+                      <th>
+                        마을 / 직업
+                      </th>
+                      <th>
+                        행동
+                      </th>
+                      <th>
+                        체력
+                      </th>
+                      <th>
+                        자금 / 부품
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody id="npc-rows">
+                  </tbody>
+                </table>
+                <p id="empty" class="empty-state">
+                  JSON이 수신되면 NPC별 상태가 표시됩니다.
+                </p>
+              </div>
+              <aside id="detail" class="detail" aria-label="선택한 NPC 상세">
+                <h3>
+                  NPC 상세
+                </h3>
+                <p class="empty-state">
+                  목록에서 NPC 이름을 선택하면
+                  <br>
+                  목표·자산·전투 상태를 볼 수 있습니다.
+                </p>
+              </aside>
+            </div>
+          </article>
+        </section>
+        <section id="page-towns" class="page" hidden aria-label="마을별 전체 상태">
+          <div class="section-title">
+            <div>
+              <h2>
+                마을별 전체 상태
+              </h2>
+              <p>
+                시장 자금·재고, 주민 자산과 직업·행동 분포
+              </p>
+            </div>
+          </div>
+          <div id="towns" class="towns">
+            <p class="empty-state">
+              마을 데이터 수신 대기
+            </p>
+          </div>
+        </section>
+        <section id="page-monsters" class="page" hidden aria-label="몬스터 개체 관리">
+          <article class="panel">
+            <div class="section-title">
+              <div>
+                <h2>
+                  몬스터 목록
+                </h2>
+                <p id="monster-count">
+                  수신 대기
+                </p>
+              </div>
+              <label>
+                종류
+                <select id="monster-filter">
+                  <option value="">
+                    전체 종류
+                  </option>
+                  <option value="0">
+                    정찰형
+                  </option>
+                  <option value="1">
+                    장갑형
+                  </option>
+                  <option value="2">
+                    보스
+                  </option>
+                </select>
+              </label>
+            </div>
+            <div id="spawn-info" class="spawn-info">
+              스폰 기준 수신 대기
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>
+                      몬스터 ID
+                    </th>
+                    <th>
+                      종류
+                    </th>
+                    <th>
+                      체력
+                    </th>
+                    <th>
+                      플레이어까지 거리
+                    </th>
+                    <th>
+                      현재 위치
+                    </th>
+                  </tr>
+                </thead>
+                <tbody id="monster-rows">
+                </tbody>
+              </table>
+              <p id="monster-empty" class="empty-state">
+                JSON이 수신되면 몬스터별 상태가 표시됩니다.
+              </p>
+            </div>
+          </article>
+        </section>
+      </main>
+      <footer>
+        <span>
+          녹스 월드 모니터 · 로컬 JSON 수신
+        </span>
+        <span id="footer-source">
+          GET /api/state · 0.5초 간격
+        </span>
+      </footer>
+    </div>
+  </body>
 </html>
