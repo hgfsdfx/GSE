@@ -65,6 +65,7 @@ class LevelOne : public GameplayEvents
     const PlayerActor& Player() const;
     ActorId GameplayRoot() const override;
     void EnemyDefeated(EnemyActor& enemy) override;
+    void NpcDefeatedByPlayer(WorldPoint position) override;
     void Hurt(float damage, WorldPoint position) override;
     void GainExperience(int amount) override;
     void Say(const std::string& message) override;
@@ -81,6 +82,7 @@ class LevelOne : public GameplayEvents
     double EnemySpawnRadius(WorldPoint player) const;
     void SpawnBoss();
     void DropLoot(const EnemyActor& enemy);
+    void DropRegularLoot(WorldPoint position, int semiconductors);
     void AddLoot(LootKind kind, WorldPoint point, int amount);
     SceneGraph scene_;
     NavigationGrid navigation_;

@@ -45,6 +45,12 @@ void LevelOne::EnemyDefeated(EnemyActor& enemy)
     }
 }
 
+void LevelOne::NpcDefeatedByPlayer(WorldPoint position)
+{
+    // NPC rewards use the ordinary scout table, at the defeat location before revival.
+    DropRegularLoot(position, 8);
+}
+
 void LevelOne::AddLoot(LootKind kind, WorldPoint point, int amount)
 {
     if (Loot().size() >= 512)
@@ -80,18 +86,21 @@ void LevelOne::DropLoot(const EnemyActor& enemy)
         Say("레벨 1 완료 / 감시자-01 무력화");
         return;
     }
+    DropRegularLoot(enemy.WorldPosition(), enemy.kind == EnemyKind::Armored ? 14 : 8);
+}
+
+void LevelOne::DropRegularLoot(WorldPoint position, int semiconductors)
+{
     Player().stats.kills_ = std::min(1000000, Player().stats.kills_ + 1);
     society_.credits = std::min(1000000, society_.credits + 6);
     society_.cargo = std::min(10000, society_.cargo + 1);
-    AddLoot(LootKind::Semiconductor,
-            enemy.WorldPosition(),
-            enemy.kind == EnemyKind::Armored ? 14 : 8);
+    AddLoot(LootKind::Semiconductor, position, semiconductors);
     if (Player().stats.kills_ == 3 || Player().stats.kills_ % 5 == 0)
     {
-        AddLoot(LootKind::Upgrade, enemy.WorldPosition(), 1);
+        AddLoot(LootKind::Upgrade, position, 1);
     }
     if (Player().stats.kills_ == 5 || Player().stats.kills_ % 7 == 0 || Random() % 12 == 0)
     {
-        AddLoot(LootKind::Medkit, enemy.WorldPosition(), 32);
+        AddLoot(LootKind::Medkit, position, 32);
     }
 }

@@ -491,6 +491,7 @@ void Society::Defeat(NpcActor& victim,
                            + "에게서 " + std::to_string(stolen) + " 크레딧 약탈");
         Log("고스트가 " + victim.Name()
             + (selfDefense ? "을 제압 / 정당방위" : "을 제압 / 마을 경비가 수색합니다"));
+        context.events.NpcDefeatedByPlayer(victim.WorldPosition());
     }
     else
     {

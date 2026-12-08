@@ -16,6 +16,7 @@ class GameplayEvents
     virtual ~GameplayEvents() = default;
     virtual ActorId GameplayRoot() const = 0;
     virtual void EnemyDefeated(EnemyActor& enemy) = 0;
+    virtual void NpcDefeatedByPlayer(WorldPoint position) = 0;
     virtual void Hurt(float damage, WorldPoint position) = 0;
     virtual void GainExperience(int amount) = 0;
     virtual void Say(const std::string& message) = 0;
