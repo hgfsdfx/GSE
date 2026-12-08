@@ -903,6 +903,16 @@ void Prototype::Draw()
     scene.Render(RenderLayer::Marker, actorRenderer_);
     r_.BeginOverlay();
     scene.Render(RenderLayer::Overlay, actorRenderer_);
+    if (level_.EventWarningRemaining() > 0)
+    {
+        // Three soft red pulses over the world; keep the HUD readable above them.
+        const float remaining = level_.EventWarningRemaining();
+        const float elapsed = LevelOne::EventWarningDuration - remaining;
+        const float phase = std::fmod(elapsed, .8f) / .8f;
+        const float pulse = std::sin(phase * 3.14159265f);
+        const float alpha = .28f * pulse * pulse * std::min(1.f, remaining / .25f);
+        r_.Rect(0, 0, float(r_.Width()), float(r_.Height()), Color(1, .025f, .04f, alpha));
+    }
     scene.Render(RenderLayer::Hud, actorRenderer_);
     r_.End();
 }
@@ -976,7 +986,7 @@ GameProfileState Prototype::ProfileState() const
     state.loot = level_.Scene().Count<LootActor>();
     state.paused = paused_ || townPickerOpen_;
     state.scan = scan_;
-    state.boss = level_.BossSpawned();
+    state.boss = level_.Boss() != nullptr;
     state.cleared = level_.Cleared();
     state.level = level_.Level();
     const auto& citizens = level_.Citizens();

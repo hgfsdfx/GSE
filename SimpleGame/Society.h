@@ -75,6 +75,10 @@ class NpcActor : public Actor
     float think = 0;
     float playerScan = 0;
     float monsterScan = 0;
+    ActorId raidTarget = 0;
+    float raidScan = 0, raidRouteRetry = 0;
+    std::vector<WorldPoint> raidRoute;
+    size_t raidRouteStep = 0;
     float migrationCooldown = 30, communicationTimer = 0;
     int lastVisitedTown = -1;
     std::array<TownReport, 7> reports{};
@@ -195,6 +199,7 @@ class Society
     void Strike(NpcActor& attacker, NpcActor& victim, ActorUpdateContext& context);
     void StrikePlayer(NpcActor& attacker, ActorUpdateContext& context);
     void AttackMonster(NpcActor& npc, ActorUpdateContext& context);
+    bool DefendTown(NpcActor& npc, float dt, ActorUpdateContext& context);
     void Defeat(NpcActor& victim,
                 NpcActor* attacker,
                 ActorUpdateContext& context,

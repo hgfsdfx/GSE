@@ -15,7 +15,7 @@ const fmt = value => number(value).toLocaleString("ko-KR", {maximumFractionDigit
 const healthRatio = item => Math.max(0, Math.min(1, number(item.health) / Math.max(1, number(item.maxHealth))));
 const pointText = point => point ? `${fmt(point.x)}, ${fmt(point.y)}` : "—";
 const townName = id => snapshot?.towns.find(town => town.id === id)?.name ?? "미지정";
-const inCombat = npc => npc.actionId === 2 || npc.againstPlayer || number(npc.targetNpc) > 0 || number(npc.attackCooldown) > 0;
+const inCombat = npc => npc.defendingRaid || npc.actionId === 2 || npc.againstPlayer || number(npc.targetNpc) > 0 || number(npc.attackCooldown) > 0;
 
 function node(tag, className = "", text = "") {
   const result = document.createElement(tag);
@@ -109,6 +109,10 @@ function renderOverview() {
   const low = snapshot.npcs.filter(npc => npc.alive && healthRatio(npc) < .3).length;
   if (dead) alert("사망 / 부활 대기", `주민 ${fmt(dead)}명`, () => viewNpcs("", "dead"));
   if (low) alert("체력이 낮은 주민", `생존 주민 ${fmt(low)}명의 체력이 30% 미만입니다.`, () => viewNpcs("", "low"));
+  if (snapshot.events?.raidTown >= 0) {
+    alert("마을 몬스터 습격", `${townName(snapshot.events.raidTown)} · 남은 시간 ${fmt(snapshot.events.raidRemaining)}초`,
+      () => viewNpcs(snapshot.events.raidTown));
+  }
   if (!alerts.length) { const ok = node("div", "alert-row ok"); ok.append(node("strong", "", "개체 수와 주민 체력 정상"), node("span", "", "현재 수신 상태에서 기준 이탈이나 체력 부족이 없습니다.")); alerts.push(ok); }
   $("alerts").replaceChildren(...alerts);
   $("activity").replaceChildren(...[
@@ -185,7 +189,7 @@ function renderNpcs() {
     button.textContent = `${npc.name} #${npc.id}`;
     button.setAttribute("aria-pressed", String(npc.id === selectedId));
     cells[1].children[0].textContent = townName(npc.home); cells[1].children[1].textContent = npc.job;
-    cells[2].children[0].textContent = npc.action;
+    cells[2].children[0].textContent = npc.defendingRaid ? "마을 방어" : npc.action;
     cells[2].children[1].textContent = `${npc.inSafeZone ? "마을 안" : "마을 밖"}${inCombat(npc) ? " · 교전" : ""}`;
     cells[3].children[0].textContent = `${fmt(npc.health)} / ${fmt(npc.maxHealth)}`;
     cells[3].children[1].classList.toggle("low", healthRatio(npc) < .3);
@@ -208,7 +212,7 @@ function renderMonsters() {
   $("spawn-info").textContent = `전체 ${fmt(c.monsters)} / 상한 ${fmt(c.monsterLimit)}마리 · 일반 ${fmt(c.regularMonsters)} · 보스 ${fmt(c.bosses)} · 보충 간격 ${fmt(c.respawnIntervalSeconds)}초`;
   $("monster-rows").replaceChildren(...rows.map(item => {
     const row = node("tr"), a = item.position, b = snapshot.player.position;
-    row.append(node("td", "", item.id), node("td", "", monsterNames[item.kind] ?? "미분류"), healthCell(item),
+    row.append(node("td", "", item.id), node("td", "", (monsterNames[item.kind] ?? "미분류") + (item.fieldBoss ? " / 야전" : item.raidTown >= 0 ? " / 습격" : "")), healthCell(item),
       node("td", "", fmt(Math.hypot(number(a.x) - number(b.x), number(a.y) - number(b.y)))), node("td", "", pointText(a))); return row;
   }));
   $("monster-empty").hidden = rows.length > 0;

@@ -105,10 +105,13 @@ namespace
             << ",\"houses\":" << Society::TownCount * Society::HousesPerTown
             << ",\"monsters\":" << enemies.size()
             << ",\"regularMonsters\":" << enemies.size() - bosses << ",\"bosses\":" << bosses
-            << ",\"monsterLimit\":"
-            << (level.Boss() ? LevelOne::BossEnemyLimit : LevelOne::EnemyLimit)
+            << ",\"monsterLimit\":" << level.MonsterLimit()
             << ",\"respawnIntervalSeconds\":" << LevelOne::EnemyRespawnInterval
             << ",\"loot\":" << level.Loot().size() << ",\"loadedChunks\":" << world.Chunks().size()
+            << "},\"events\":{\"raidTown\":" << level.RaidTown()
+            << ",\"raidRemaining\":" << Number(level.RaidTimeRemaining())
+            << ",\"normalMonsterKills\":" << level.NormalMonsterKills()
+            << ",\"fieldBossInterval\":" << LevelOne::FieldBossKillsRequired
             << "},\"player\":{\"health\":" << Number(level.Health())
             << ",\"maxHealth\":" << Number(level.MaxHealth()) << ",\"dead\":" << level.Dead()
             << ",\"level\":" << level.Level() << ",\"credits\":" << society.credits
@@ -207,6 +210,7 @@ namespace
                 << ",\"job\":" << JsonString(Society::JobName(npc.job))
                 << ",\"actionId\":" << int(npc.action)
                 << ",\"action\":" << JsonString(Society::ActionName(npc.action))
+                << ",\"defendingRaid\":" << (npc.raidTarget != 0)
                 << ",\"alive\":" << (npc.health > 0) << ",\"health\":" << Number(npc.health)
                 << ",\"maxHealth\":" << Number(npc.MaxHealth()) << ",\"credits\":" << npc.credits
                 << ",\"cargo\":" << npc.cargo << ",\"insight\":" << npc.insight
@@ -271,6 +275,7 @@ namespace
             }
             comma = true;
             out << "{\"id\":" << JsonString(std::to_string(enemy.persistentId))
+                << ",\"raidTown\":" << enemy.raidTown << ",\"fieldBoss\":" << enemy.fieldBoss
                 << ",\"kind\":" << int(enemy.kind) << ",\"health\":" << Number(enemy.health)
                 << ",\"maxHealth\":" << Number(enemy.maxHealth) << ",\"position\":";
             PointJson(out, enemy.WorldPosition());

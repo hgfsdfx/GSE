@@ -19,6 +19,39 @@ class LevelOne : public GameplayEvents
     static constexpr float EnemyRespawnInterval = 1.f;
     static constexpr size_t EnemyLimit = 18;
     static constexpr size_t BossEnemyLimit = 9;
+    static constexpr int FieldBossKillsRequired = 50;
+    static constexpr int RaidEnemyLimit = 8;
+    static constexpr float EventWarningDuration = 2.4f;
+
+    float EventWarningRemaining() const
+    {
+        return eventWarning_;
+    }
+
+    int NormalMonsterKills() const
+    {
+        return normalMonsterKills_;
+    }
+
+    bool FieldBossPending() const
+    {
+        return normalMonsterKills_ / FieldBossKillsRequired > fieldBossesSummoned_;
+    }
+
+    int RaidTown() const
+    {
+        return raidTown_;
+    }
+
+    float RaidTimeRemaining() const
+    {
+        return raidRemaining_;
+    }
+
+    size_t MonsterLimit() const
+    {
+        return (Boss() ? BossEnemyLimit : EnemyLimit) + (raidTown_ >= 0 ? RaidEnemyLimit : 0);
+    }
 
     LevelOne();
     void Start(World& world);
@@ -81,6 +114,9 @@ class LevelOne : public GameplayEvents
     void PopulateEnemies(const World& world, WorldPoint player);
     double EnemySpawnRadius(WorldPoint player) const;
     void SpawnBoss();
+    bool SpawnFieldBoss(const World& world);
+    void UpdateTownRaid(float dt, const World& world);
+    int SpawnRaidWave(const World& world, int count);
     void DropLoot(const EnemyActor& enemy);
     void DropRegularLoot(WorldPoint position, int semiconductors);
     void AddLoot(LootKind kind, WorldPoint point, int amount);
@@ -95,8 +131,13 @@ class LevelOne : public GameplayEvents
     float spawnTimer_ = EnemyRespawnInterval;
     float flowTimer_ = 0;
     float combatRelayCooldown_ = 0;
+    float fieldBossRetry_ = 0;
+    float eventWarning_ = 0;
     bool bossSpawned_ = false;
     bool cleared_ = false;
     bool saveBlocked_ = false;
+    int normalMonsterKills_ = 0, fieldBossesSummoned_ = 0;
+    int raidTown_ = -1, raidSpawned_ = 0;
+    float raidRemaining_ = 0, raidWaveTimer_ = 0, raidCooldown_ = 45;
     std::string message_;
 };

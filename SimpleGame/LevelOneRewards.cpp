@@ -24,14 +24,21 @@ void LevelOne::EnemyDefeated(EnemyActor& enemy)
     {
         return;
     }
+    if (enemy.kind != EnemyKind::Boss)
+    {
+        normalMonsterKills_ = std::min(1000000, normalMonsterKills_ + 1);
+    }
     DropLoot(enemy);
     enemy.Destroy();
-    if (enemy.kind == EnemyKind::Boss)
+    if (enemy.kind == EnemyKind::Boss && !enemy.fieldBoss)
     {
         Player().stats.invulnerability_ = std::max(Player().stats.invulnerability_, 3.f);
         for (auto& other : scene_.Actors<EnemyActor>())
         {
-            other.Destroy();
+            if (other.raidTown < 0)
+            {
+                other.Destroy();
+            }
         }
         for (auto& shot : scene_.Actors<ProjectileActor>())
         {
@@ -79,11 +86,15 @@ void LevelOne::DropLoot(const EnemyActor& enemy)
 {
     if (enemy.kind == EnemyKind::Boss)
     {
-        cleared_ = true;
+        if (!enemy.fieldBoss)
+        {
+            cleared_ = true;
+        }
         AddLoot(LootKind::Semiconductor, enemy.WorldPosition(), 150);
         AddLoot(LootKind::Upgrade, enemy.WorldPosition(), 2);
         AddLoot(LootKind::Medkit, enemy.WorldPosition(), 100);
-        Say("레벨 1 완료 / 감시자-01 무력화");
+        Say(enemy.fieldBoss ? "야전 감시자 격파 / 다음 일반 몬스터 50마리 처치 시 재등장"
+                            : "레벨 1 완료 / 감시자-01 무력화");
         return;
     }
     DropRegularLoot(enemy.WorldPosition(), enemy.kind == EnemyKind::Armored ? 14 : 8);

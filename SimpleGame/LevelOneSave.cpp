@@ -22,19 +22,24 @@ bool LevelOne::Save(const std::filesystem::path& path, const World& world) const
     {
         return false;
     }
-    file << "GSE_LEVEL_ONE 3\n"
+    file << "GSE_LEVEL_ONE 4\n"
          << std::setprecision(17) << seed_ << ' ' << randomState_ << ' ' << nextId_ << '\n'
          << player.x << ' ' << player.y << '\n'
          << Player().stats.level_ << ' ' << Player().stats.experience_ << ' '
          << Player().stats.weaponRank_ << ' ' << Player().stats.kills_ << ' '
          << Player().stats.chipsCollected_ << ' ' << Player().stats.health_ << ' ' << bossSpawned_
          << ' ' << cleared_ << '\n'
+         << normalMonsterKills_ << ' ' << fieldBossesSummoned_ << ' ' << raidTown_ << ' '
+         << raidRemaining_ << ' ' << raidSpawned_ << ' ' << raidWaveTimer_ << ' ' << raidCooldown_
+         << '\n'
          << Enemies().size() << '\n';
     for (const auto& enemy : Enemies())
     {
         file << enemy.persistentId << ' ' << int(enemy.kind) << ' ' << enemy.WorldPosition().x
              << ' ' << enemy.WorldPosition().y << ' ' << enemy.health << ' ' << enemy.attackTimer
-             << ' ' << enemy.pulseTimer << ' ' << enemy.spawnGrace << '\n';
+             << ' ' << enemy.pulseTimer << ' ' << enemy.spawnGrace << ' ' << enemy.raidTown << ' '
+             << enemy.fieldBoss << ' ' << enemy.arenaMinimum.x << ' ' << enemy.arenaMinimum.y << ' '
+             << enemy.arenaMaximum.x << ' ' << enemy.arenaMaximum.y << '\n';
     }
     file << Loot().size() << '\n';
     for (const auto& item : Loot())
@@ -87,7 +92,7 @@ bool LevelOne::Load(const std::filesystem::path& path, World& world)
     WorldPoint position;
     std::string header;
     int version = 0, bossFlag = 0, clearedFlag = 0;
-    if (!(file >> header >> version) || header != "GSE_LEVEL_ONE" || (version < 1 || version > 3)
+    if (!(file >> header >> version) || header != "GSE_LEVEL_ONE" || (version < 1 || version > 4)
         || !(file >> loaded.seed_ >> loaded.randomState_ >> loaded.nextId_ >> position.x
              >> position.y >> loaded.Player().stats.level_ >> loaded.Player().stats.experience_
              >> loaded.Player().stats.weaponRank_ >> loaded.Player().stats.kills_
@@ -115,13 +120,33 @@ bool LevelOne::Load(const std::filesystem::path& path, World& world)
     {
         return false;
     }
+    if (version >= 4)
+    {
+        if (!(file >> loaded.normalMonsterKills_ >> loaded.fieldBossesSummoned_ >> loaded.raidTown_
+              >> loaded.raidRemaining_ >> loaded.raidSpawned_ >> loaded.raidWaveTimer_
+              >> loaded.raidCooldown_)
+            || loaded.normalMonsterKills_ < 0 || loaded.normalMonsterKills_ > 1000000
+            || loaded.fieldBossesSummoned_ < 0
+            || loaded.fieldBossesSummoned_ > loaded.normalMonsterKills_ / FieldBossKillsRequired
+            || loaded.raidTown_ < -1 || loaded.raidTown_ >= Society::TownCount
+            || loaded.raidSpawned_ < 0 || loaded.raidSpawned_ > RaidEnemyLimit
+            || !std::isfinite(loaded.raidRemaining_) || loaded.raidRemaining_ < 0
+            || loaded.raidRemaining_ > 75 || !std::isfinite(loaded.raidWaveTimer_)
+            || loaded.raidWaveTimer_ < 0 || loaded.raidWaveTimer_ > 4
+            || !std::isfinite(loaded.raidCooldown_) || loaded.raidCooldown_ < 0
+            || loaded.raidCooldown_ > 120
+            || (loaded.raidTown_ < 0 && (loaded.raidRemaining_ != 0 || loaded.raidSpawned_ != 0)))
+        {
+            return false;
+        }
+    }
     size_t count = 0;
     if (!(file >> count) || count > 32)
     {
         return false;
     }
     std::set<uint64_t> ids;
-    int bosses = 0;
+    int bosses = 0, storyBosses = 0;
     for (size_t i = 0; i < count; ++i)
     {
         auto& enemy = loaded.scene_.Spawn<EnemyActor>(loaded.gameplayRoot_);
@@ -133,10 +158,36 @@ bool LevelOne::Load(const std::filesystem::path& path, World& world)
             || enemy.persistentId >= loaded.nextId_ || !ids.insert(enemy.persistentId).second
             || !std::isfinite(enemyPosition.x) || !std::isfinite(enemyPosition.y)
             || std::abs(enemyPosition.x) > World::CoordinateLimit
-            || std::abs(enemyPosition.y) > World::CoordinateLimit
-            || (kind == int(EnemyKind::Boss) && !loaded.InDistrict(enemyPosition))
-            || !std::isfinite(enemy.health) || !std::isfinite(enemy.attackTimer)
-            || !std::isfinite(enemy.pulseTimer) || !std::isfinite(enemy.spawnGrace))
+            || std::abs(enemyPosition.y) > World::CoordinateLimit || !std::isfinite(enemy.health)
+            || !std::isfinite(enemy.attackTimer) || !std::isfinite(enemy.pulseTimer)
+            || !std::isfinite(enemy.spawnGrace))
+        {
+            return false;
+        }
+        if (version >= 4)
+        {
+            int field = 0;
+            if (!(file >> enemy.raidTown >> field >> enemy.arenaMinimum.x >> enemy.arenaMinimum.y
+                  >> enemy.arenaMaximum.x >> enemy.arenaMaximum.y)
+                || field < 0 || field > 1 || (field && kind != int(EnemyKind::Boss))
+                || enemy.raidTown < -1 || enemy.raidTown >= Society::TownCount
+                || (enemy.raidTown >= 0
+                    && (enemy.raidTown != loaded.raidTown_ || kind == int(EnemyKind::Boss)))
+                || !std::isfinite(enemy.arenaMinimum.x) || !std::isfinite(enemy.arenaMinimum.y)
+                || !std::isfinite(enemy.arenaMaximum.x) || !std::isfinite(enemy.arenaMaximum.y)
+                || std::abs(enemy.arenaMinimum.x) > World::CoordinateLimit
+                || std::abs(enemy.arenaMinimum.y) > World::CoordinateLimit
+                || std::abs(enemy.arenaMaximum.x) > World::CoordinateLimit
+                || std::abs(enemy.arenaMaximum.y) > World::CoordinateLimit
+                || (field
+                    && (enemy.arenaMinimum.x >= enemy.arenaMaximum.x
+                        || enemy.arenaMinimum.y >= enemy.arenaMaximum.y)))
+            {
+                return false;
+            }
+            enemy.fieldBoss = field != 0;
+        }
+        if (kind == int(EnemyKind::Boss) && !enemy.fieldBoss && !loaded.InDistrict(enemyPosition))
         {
             return false;
         }
@@ -144,8 +195,11 @@ bool LevelOne::Load(const std::filesystem::path& path, World& world)
         if (enemy.kind == EnemyKind::Boss)
         {
             enemy.jammerCooldown = EnemyActor::BossJamCooldown;
-            enemy.arenaMinimum = {755, 755};
-            enemy.arenaMaximum = {1170, 1170};
+            if (!enemy.fieldBoss)
+            {
+                enemy.arenaMinimum = {755, 755};
+                enemy.arenaMaximum = {1170, 1170};
+            }
         }
         enemy.maxHealth = enemy.kind == EnemyKind::Boss      ? 800.f
                           : enemy.kind == EnemyKind::Armored ? 60.f
@@ -158,9 +212,10 @@ bool LevelOne::Load(const std::filesystem::path& path, World& world)
         enemy.pulseTimer = std::clamp(enemy.pulseTimer, 2.f, 30.f);
         enemy.spawnGrace = std::clamp(enemy.spawnGrace, 1.5f, 3.f);
         bosses += enemy.kind == EnemyKind::Boss ? 1 : 0;
+        storyBosses += enemy.kind == EnemyKind::Boss && !enemy.fieldBoss ? 1 : 0;
         enemy.SetWorldPosition(enemyPosition);
     }
-    if (bosses != (loaded.bossSpawned_ && !loaded.cleared_ ? 1 : 0))
+    if (bosses > 1 || storyBosses != (loaded.bossSpawned_ && !loaded.cleared_ ? 1 : 0))
     {
         return false;
     }

@@ -322,8 +322,8 @@ void Prototype::DrawLevelHud()
     text(45, 221, second, White, 1.25f, 246);
     text(45,
          250,
-         "처치 " + std::to_string(level_.Kills()) + "/20  레벨 " + std::to_string(level_.Level())
-             + "/4",
+         "처치 " + std::to_string(level_.NormalMonsterKills()) + "/20  레벨 "
+             + std::to_string(level_.Level()) + "/4",
          Muted,
          1.3f);
 

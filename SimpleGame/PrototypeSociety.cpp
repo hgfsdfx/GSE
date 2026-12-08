@@ -119,7 +119,10 @@ void Prototype::DrawTown(const TownActor& town)
         }
         r_.EndCachedMesh();
     }
-    WorldRing(center, float(Society::TownSafeRadius), Cyan.Emissive(.8f).Alpha(.7f), 2);
+    WorldRing(center,
+              float(Society::TownSafeRadius),
+              (level_.RaidTown() == town.index ? Pink : Cyan).Emissive(.8f).Alpha(.7f),
+              2);
     WorldRing(center, 72, Amber.Alpha(.6f), 2);
     auto stall = [&](WorldPoint offset, const char* label, Color color)
     {
@@ -147,7 +150,9 @@ void Prototype::DrawTown(const TownActor& town)
     }
     const std::string title = Society::TownName(town.index);
     r_.Text(p.x - r_.TextWidth(title, 1.25f) / 2, p.y - 140 * zoom_, title, Amber, 1.25f);
-    const std::string protection = town.index == 0 ? "시작 마을 / 몬스터 차단" : "마을 방어 구역";
+    const std::string protection = level_.RaidTown() == town.index ? "몬스터 습격 중 / 주민 방어"
+                                   : town.index == 0               ? "시작 마을 / 몬스터 차단"
+                                                                   : "마을 방어 구역";
     r_.Text(p.x - r_.TextWidth(protection, .9f) / 2, p.y + 60 * zoom_, protection, Cyan, .9f);
 }
 
@@ -276,7 +281,16 @@ void Prototype::DrawOpenWorldHud()
          Muted,
          1.05f,
          274);
-    text(36, 243, "드론 자동 사냥 / 처치 " + std::to_string(level_.Kills()) + "/20", White);
+    text(36,
+         243,
+         level_.FieldBossPending()
+             ? "야전 보스 대기 / 전투 종료·마을 밖"
+             : "야전 보스 / 일반 몬스터 "
+                   + std::to_string(level_.NormalMonsterKills() % LevelOne::FieldBossKillsRequired)
+                   + "/50",
+         White,
+         1.05f,
+         274);
     text(36,
          270,
          level_.Cleared() ? "구역 보스 무력화 / 탐험 계속 가능" : "LV4·20기 처치 후 중앙 광장 보스",
@@ -389,7 +403,11 @@ void Prototype::DrawOpenWorldHud()
     {
         const bool jammed = boss->jammerRemaining > 0;
         rect(344, 255, 365, jammed ? 64.f : 44.f, Panel);
-        text(358, 264, "WARDEN-01 / " + std::to_string(int(boss->health)) + " HP", Pink);
+        text(358,
+             264,
+             std::string(boss->fieldBoss ? "야전 감시자 / " : "WARDEN-01 / ")
+                 + std::to_string(int(boss->health)) + " HP",
+             Pink);
         rect(358, 284, 337, 5, Muted);
         rect(358, 284, 337 * std::clamp(boss->health / boss->maxHealth, 0.f, 1.f), 5, Pink);
         if (jammed)
@@ -463,6 +481,17 @@ void Prototype::DrawOpenWorldHud()
     {
         rect(25, 94, w - 50, 15, Panel);
         text(30, 95, toast_, White, 1.0f, w - 60);
+    }
+    if (level_.RaidTown() >= 0)
+    {
+        rect(w * .5f - 230, 114, 460, 46, Panel);
+        text(w * .5f - 215,
+             124,
+             std::string(Society::TownName(level_.RaidTown())) + " 습격 / 주민 방어 중 · "
+                 + std::to_string(int(std::ceil(level_.RaidTimeRemaining()))) + "초",
+             Pink,
+             1.15f,
+             430);
     }
     if (level_.Dead() || paused_)
     {

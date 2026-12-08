@@ -83,6 +83,8 @@ class EnemyActor : public Actor
     WorldPoint arenaMinimum;
     WorldPoint arenaMaximum;
     EnemyKind kind = EnemyKind::Scout;
+    int raidTown = -1;
+    bool fieldBoss = false;
     float health = 28, maxHealth = 28, attackTimer = 1, pulseTimer = 5, spawnGrace = 1,
           hitFlash = 0;
     float jammerRemaining = 0, jammerCooldown = 0, droneHackRemaining = 0;

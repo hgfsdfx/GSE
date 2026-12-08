@@ -223,10 +223,6 @@ ActorView<const CombatNumberActor> LevelOne::Numbers() const
 
 const EnemyActor* LevelOne::Boss() const
 {
-    if (!bossSpawned_ || cleared_)
-    {
-        return nullptr;
-    }
     for (const auto& enemy : Enemies())
     {
         if (enemy.kind == EnemyKind::Boss && enemy.health > 0 && scene_.IsActive(enemy.Id()))
@@ -282,12 +278,14 @@ float LevelOne::CombatRelayCooldown() const
 
 void LevelOne::Update(float dt, World& world, int streamRadius)
 {
+    eventWarning_ = std::max(0.f, eventWarning_ - dt);
     navigation_.BeginFrame();
     ActorUpdateContext context{scene_, world, navigation_, *this, Player(), society_};
     scene_.Update(UpdatePhase::Effect, dt, context);
     scene_.FlushDestroyed();
     if (Dead())
     {
+        UpdateTownRaid(dt, world);
         scene_.Update(UpdatePhase::Enemy, dt, context);
         const CpuProfileScope profile(CpuMetric::NpcSimulation);
         society_.Tick(dt, context);
@@ -312,7 +310,8 @@ void LevelOne::Update(float dt, World& world, int streamRadius)
     const double retireRadius = EnemySpawnRadius(player) + 80;
     for (auto& enemy : scene_.Actors<EnemyActor>())
     {
-        if (enemy.kind != EnemyKind::Boss && Distance(enemy.WorldPosition(), player) > retireRadius)
+        if (enemy.kind != EnemyKind::Boss && enemy.raidTown < 0
+            && Distance(enemy.WorldPosition(), player) > retireRadius)
         {
             enemy.Destroy();
         }
@@ -323,10 +322,19 @@ void LevelOne::Update(float dt, World& world, int streamRadius)
         PopulateEnemies(world, player);
         spawnTimer_ = EnemyRespawnInterval;
     }
-    if (!bossSpawned_ && InDistrict(player) && Kills() >= BossKillsRequired
-        && Level() >= BossLevelRequired && navigation_.Reachable(navigation_.CellAt(BossArena())))
+    UpdateTownRaid(dt, world);
+    if (!bossSpawned_ && !Boss() && raidTown_ < 0 && InDistrict(player)
+        && normalMonsterKills_ >= BossKillsRequired && Level() >= BossLevelRequired
+        && navigation_.Reachable(navigation_.CellAt(BossArena())))
     {
         SpawnBoss();
+    }
+    fieldBossRetry_ = std::max(0.f, fieldBossRetry_ - dt);
+    if (!Boss() && raidTown_ < 0 && fieldBossRetry_ <= 0
+        && normalMonsterKills_ / FieldBossKillsRequired > fieldBossesSummoned_)
+    {
+        SpawnFieldBoss(world);
+        fieldBossRetry_ = 2;
     }
     scene_.Update(UpdatePhase::Weapon, dt, context);
     scene_.Update(UpdatePhase::Enemy, dt, context);

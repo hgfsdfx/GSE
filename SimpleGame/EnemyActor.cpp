@@ -21,7 +21,8 @@ float EnemyActor::DamageTaken(float damage) const
 
 void EnemyActor::Update(float dt, ActorUpdateContext& context)
 {
-    if (Society::InTownSafeZone(WorldPosition(), 24))
+    const bool invading = raidTown >= 0;
+    if (!invading && Society::InTownSafeZone(WorldPosition(), 24))
     {
         // Remove legacy saved enemies inside a town without granting combat rewards.
         Destroy();
@@ -49,17 +50,24 @@ void EnemyActor::Update(float dt, ActorUpdateContext& context)
     {
         auto next = position;
         context.navigation.MoveActor(next, goal, distance, context.world);
-        if (!Society::BlocksMonsterTravel(position, next, 24))
+        if (invading || !Society::BlocksMonsterTravel(position, next, 24))
         {
             position = next;
         }
     };
+    if (invading && Distance(position, Society::TownCenter(raidTown)) > 1100)
+    {
+        npcThreat = 0;
+        moveOutsideTown(Society::TownCenter(raidTown), 65.f * dt);
+        SetWorldPosition(position);
+        return;
+    }
     if (kind != EnemyKind::Boss)
     {
         npcScanTimer = std::max(0.f, npcScanTimer - dt);
         auto npc = dynamic_cast<NpcActor*>(context.scene.Find(npcThreat));
         if (!npc || npc->health <= 0 || !context.scene.IsActive(npc->Id())
-            || Society::InTownSafeZone(npc->WorldPosition())
+            || (!invading && Society::InTownSafeZone(npc->WorldPosition()))
             || Distance(position, npc->WorldPosition()) >= 450)
         {
             npc = nullptr;
@@ -72,8 +80,9 @@ void EnemyActor::Update(float dt, ActorUpdateContext& context)
             // Retaliation keeps priority; otherwise engage the nearest visible target.
             const double playerDistance = Distance(position, player);
             const bool seesPlayer =
-                !context.player.stats.Dead() && !Society::InTownSafeZone(player)
-                && playerDistance < 450 && !Society::BlocksMonsterTravel(position, player, 24)
+                !context.player.stats.Dead() && (invading || !Society::InTownSafeZone(player))
+                && playerDistance < 450
+                && (invading || !Society::BlocksMonsterTravel(position, player, 24))
                 && context.navigation.ClearPath(context.world, position, player);
             double nearest = seesPlayer ? playerDistance : 450.0;
             for (auto& candidate : context.scene.Actors<NpcActor>())
@@ -81,8 +90,8 @@ void EnemyActor::Update(float dt, ActorUpdateContext& context)
                 const auto target = candidate.WorldPosition();
                 const double distance = Distance(position, target);
                 if (candidate.health <= 0 || !context.scene.IsActive(candidate.Id())
-                    || distance >= nearest || Society::InTownSafeZone(target)
-                    || Society::BlocksMonsterTravel(position, target, 24)
+                    || distance >= nearest || (!invading && Society::InTownSafeZone(target))
+                    || (!invading && Society::BlocksMonsterTravel(position, target, 24))
                     || !context.navigation.ClearPath(context.world, position, target))
                 {
                     continue;
@@ -100,7 +109,7 @@ void EnemyActor::Update(float dt, ActorUpdateContext& context)
             moveOutsideTown(npc->WorldPosition(), 65.f * dt);
             attackTimer -= dt;
             if (Distance(position, npc->WorldPosition()) < 24 && attackTimer <= 0
-                && !Society::BlocksMonsterTravel(position, npc->WorldPosition())
+                && (invading || !Society::BlocksMonsterTravel(position, npc->WorldPosition()))
                 && context.navigation.ClearPath(context.world, position, npc->WorldPosition()))
             {
                 npc->health = std::max(0.f, npc->health - 10);
@@ -115,7 +124,18 @@ void EnemyActor::Update(float dt, ActorUpdateContext& context)
             return;
         }
     }
-    if (context.player.stats.Dead() || Society::InTownSafeZone(player))
+    if (invading
+        && (context.player.stats.Dead() || Distance(position, player) > 450
+            || Society::InTownSafeZone(player) == false))
+    {
+        if (!npcThreat)
+        {
+            moveOutsideTown(Society::TownCenter(raidTown), 65.f * dt);
+            SetWorldPosition(position);
+            return;
+        }
+    }
+    if (context.player.stats.Dead() || (!invading && Society::InTownSafeZone(player)))
     {
         return;
     }

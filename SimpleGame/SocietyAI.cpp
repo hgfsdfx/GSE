@@ -415,6 +415,11 @@ void Society::Respawn(NpcActor& npc, SceneGraph& scene)
 {
     ++npc.combatLife;
     // Reuse the persistent actor: identity, job, accumulated insight and remaining wealth survive.
+    npc.raidTarget = 0;
+    npc.raidRoute.clear();
+    npc.raidRouteStep = 0;
+    npc.raidScan = .03f * (npc.identity % 10);
+    npc.raidRouteRetry = 0;
     npc.health = npc.MaxHealth();
     npc.recovery = 0;
     npc.notoriety = 0;
@@ -560,7 +565,7 @@ void Society::HitPlayerByNpc(NpcActor& attacker, float damage, ActorUpdateContex
 
 void Society::AttackMonster(NpcActor& npc, ActorUpdateContext& context)
 {
-    if (npc.job == NpcJob::Merchant || npc.attackCooldown > 0 || npc.monsterScan > 0)
+    if (npc.attackCooldown > 0 || npc.monsterScan > 0)
     {
         return;
     }
@@ -570,8 +575,9 @@ void Society::AttackMonster(NpcActor& npc, ActorUpdateContext& context)
     for (auto& enemy : context.scene.Actors<EnemyActor>())
     {
         const double distance = Distance(npc.WorldPosition(), enemy.WorldPosition());
-        if (enemy.kind == EnemyKind::Boss || enemy.health <= 0 || enemy.spawnGrace > 0
-            || !context.scene.IsActive(enemy.Id()) || distance > nearest
+        if ((npc.job == NpcJob::Merchant && enemy.raidTown < 0) || enemy.kind == EnemyKind::Boss
+            || enemy.health <= 0 || enemy.spawnGrace > 0 || !context.scene.IsActive(enemy.Id())
+            || distance > nearest
             || !context.navigation.ClearPath(context.world,
                                              npc.WorldPosition(),
                                              enemy.WorldPosition()))
@@ -620,6 +626,91 @@ void Society::HitMonsterByNpc(NpcActor& npc,
     }
 }
 
+bool Society::DefendTown(NpcActor& npc, float dt, ActorUpdateContext& context)
+{
+    if (npc.againstPlayer || npc.pursuit.active)
+    {
+        npc.raidTarget = 0;
+        return false;
+    }
+    npc.raidScan -= dt;
+    npc.raidRouteRetry = std::max(0.f, npc.raidRouteRetry - dt);
+    auto* threat = dynamic_cast<EnemyActor*>(context.scene.Find(npc.raidTarget));
+    if (!threat || threat->health <= 0 || threat->raidTown < 0
+        || !context.scene.IsActive(threat->Id())
+        || Distance(npc.WorldPosition(), threat->WorldPosition()) > 1100)
+    {
+        threat = nullptr;
+        npc.raidTarget = 0;
+    }
+    if (!threat && npc.raidScan <= 0)
+    {
+        npc.raidScan = .5f + .03f * (npc.identity % 7);
+        double closest = 900;
+        for (auto& enemy : context.scene.Actors<EnemyActor>())
+        {
+            const double distance = Distance(npc.WorldPosition(), enemy.WorldPosition());
+            if (enemy.raidTown >= 0 && enemy.health > 0 && enemy.spawnGrace <= 0
+                && context.scene.IsActive(enemy.Id()) && distance < closest)
+            {
+                threat = &enemy;
+                closest = distance;
+            }
+        }
+        if (threat)
+        {
+            npc.raidTarget = threat->Id();
+            npc.raidRoute.clear();
+            npc.raidRouteStep = 0;
+            npc.raidRouteRetry = 0;
+        }
+    }
+    if (!threat)
+    {
+        npc.raidRoute.clear();
+        return false;
+    }
+    const auto target = threat->WorldPosition();
+    auto position = npc.WorldPosition();
+    if (Distance(position, target) > 145
+        || !context.navigation.ClearPath(context.world, position, target))
+    {
+        if (npc.raidRouteRetry <= 0)
+        {
+            if (context.navigation.ClearPath(context.world, position, target))
+            {
+                npc.raidRoute = {target};
+                npc.raidRouteStep = 0;
+                npc.raidRouteRetry = .8f;
+            }
+            else if (context.navigation.RouteSearchAvailable())
+            {
+                npc.raidRoute = context.navigation.FindRoute(position, target, context.world);
+                npc.raidRouteStep = 0;
+                npc.raidRouteRetry = .8f + .03f * (npc.identity % 10);
+            }
+            else
+            {
+                npc.raidRouteRetry = .08f + .01f * (npc.identity % 7);
+            }
+        }
+        while (npc.raidRouteStep < npc.raidRoute.size()
+               && Distance(position, npc.raidRoute[npc.raidRouteStep]) < 8)
+        {
+            ++npc.raidRouteStep;
+        }
+        if (npc.raidRouteStep < npc.raidRoute.size())
+        {
+            context.navigation.MoveActor(position,
+                                         npc.raidRoute[npc.raidRouteStep],
+                                         100 * dt,
+                                         context.world);
+            npc.SetWorldPosition(position);
+        }
+    }
+    return true;
+}
+
 void Society::UpdateNpc(NpcActor& npc, float dt, ActorUpdateContext& context)
 {
     npc.attackCooldown = std::max(0.f, npc.attackCooldown - dt);
@@ -642,6 +733,10 @@ void Society::UpdateNpc(NpcActor& npc, float dt, ActorUpdateContext& context)
     }
     // Defend against nearby monsters regardless of work, travel or PK action.
     AttackMonster(npc, context);
+    if (DefendTown(npc, dt, context))
+    {
+        return;
+    }
     npc.playerScan -= dt;
     npc.migrationCooldown = std::max(0.f, npc.migrationCooldown - dt);
     npc.communicationTimer -= dt;
