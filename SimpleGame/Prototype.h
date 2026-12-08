@@ -20,6 +20,7 @@ class Prototype
     void ReleaseKeys();
     void SelectNpcAt(Point screen);
     void ClearNpcTarget();
+    bool DismissTownPicker();
     bool Save();
     GameProfileState ProfileState() const;
 
@@ -49,6 +50,7 @@ class Prototype
     void DrawCombatNumber(const CombatNumberActor& number);
     void DrawLevelHud();
     void DrawOpenWorldHud();
+    void DrawTownPicker();
     void DrawNpc(const NpcActor& npc);
     void UpdateModelVisuals(float dt);
     bool DrawActorModel(const Actor& actor,
@@ -103,6 +105,8 @@ class Prototype
     };
 
     std::vector<HudHitRegion> hudHitRegions_;
+    std::vector<HudHitRegion> townHitRegions_;
+    bool townPickerOpen_ = false;
     std::array<bool, 256> keys_{};
     Device target_, hacking_;
     float time_ = 0, zoom_ = 1.8f, hackProgress_ = 0, trace_ = 0, lockdown_ = 0;

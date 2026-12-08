@@ -71,6 +71,7 @@ class LevelOne : public GameplayEvents
     Society& Citizens();
     const Society& Citizens() const;
     void SocietyCommand(unsigned char key, World& world);
+    bool TeleportToTown(int town, World& world, int streamRadius);
     void SocietyHack(const Device& device, World& world);
 
   private:

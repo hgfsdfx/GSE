@@ -12,6 +12,32 @@ void Prototype::ClearNpcTarget()
 
 void Prototype::SelectNpcAt(Point screen)
 {
+    if (townPickerOpen_)
+    {
+        for (size_t town = 0; town < townHitRegions_.size(); ++town)
+        {
+            const auto& region = townHitRegions_[town];
+            if (screen.x >= region.x && screen.x <= region.x + region.width && screen.y >= region.y
+                && screen.y <= region.y + region.height)
+            {
+                if (level_.TeleportToTown(int(town), world_, StreamRadius()))
+                {
+                    DismissTownPicker();
+                    camera_ = level_.Player().WorldPosition();
+                    modelVisuals_.clear();
+                    target_ = {};
+                    hacking_ = {};
+                    Notify(std::string(Society::TownName(int(town))) + " / 순간이동 완료");
+                }
+                else
+                {
+                    Notify("도시 안에서 이동 가능한 위치를 찾지 못했습니다");
+                }
+                break;
+            }
+        }
+        return;
+    }
     if (paused_ || level_.Player().stats.Dead() || screen.x < 0 || screen.y < 0
         || screen.x >= r_.Width() || screen.y >= r_.Height())
     {
@@ -91,6 +117,18 @@ void Prototype::SelectNpcAt(Point screen)
         player.npcAttackTargetLife = selected->combatLife;
         Notify(selected->Name() + " 공격 지정 / 사거리·시야 확보 시 발사 / 우클릭 취소");
     }
+}
+
+bool Prototype::DismissTownPicker()
+{
+    if (!townPickerOpen_)
+    {
+        return false;
+    }
+    townPickerOpen_ = false;
+    townHitRegions_.clear();
+    ReleaseKeys();
+    return true;
 }
 
 void Prototype::BindActorRenderers()

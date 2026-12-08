@@ -130,6 +130,10 @@ namespace
         const bool down = action == GLFW_PRESS;
         if (translated == 27 && down)
         {
+            if (game && game->DismissTownPicker())
+            {
+                return;
+            }
             glfwSetWindowShouldClose(handle, GLFW_TRUE);
             return;
         }
@@ -156,7 +160,10 @@ namespace
         }
         if (button == GLFW_MOUSE_BUTTON_RIGHT)
         {
-            game->ClearNpcTarget();
+            if (!game->DismissTownPicker())
+            {
+                game->ClearNpcTarget();
+            }
         }
         else if (button == GLFW_MOUSE_BUTTON_LEFT)
         {
@@ -271,10 +278,10 @@ namespace
                   << "저장 위치: " << savePath.u8string() << '\n';
         std::cout
             << "성능 분석: 실행별 CSV 및 1초 요약 | M 분석 지점 표시 | GSE_PROFILE=0 비활성화\n";
-        std::cout
-            << "녹스 오픈 월드 | G 패치 의뢰 | T 회복 | I 부품 구매 | Y 판매 | U 강화\n"
-            << "J PK 전환 | H 주민 공격 | C 정전 의뢰 전력 우회 | 마을 7곳 / 주민 140명 / 개별 "
-               "주택·우편·이사\n";
+        std::cout << "녹스 오픈 월드 | G 패치 의뢰 | L 회복 | I 부품 구매 | Y 판매 | U 강화\n"
+                  << "T 도시 선택·순간이동 | J PK 전환 | H 주민 공격 | C 정전 의뢰 전력 우회 | "
+                     "마을 7곳 / 주민 140명 / 개별 "
+                     "주택·우편·이사\n";
         std::cout << "Framework: GLFW " << glfwGetVersionString()
                   << " | SwapInterval=" << swapInterval << " | Framebuffer=" << framebufferWidth
                   << 'x' << framebufferHeight << '\n';

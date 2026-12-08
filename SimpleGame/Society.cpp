@@ -508,7 +508,7 @@ void Society::Command(unsigned char key, ActorUpdateContext& context)
         return;
     }
     int cost = 0;
-    if (key == 't')
+    if (key == 'l')
     {
         cost = 12;
         if (player.stats.Health() >= player.stats.MaxHealth())

@@ -145,6 +145,22 @@ void Prototype::Key(unsigned char key, bool down)
     {
         return;
     }
+    if (key == 't')
+    {
+        if (!level_.Dead())
+        {
+            townPickerOpen_ = !townPickerOpen_;
+            townHitRegions_.clear();
+            ReleaseKeys();
+            moving_ = false;
+            level_.Player().input = {};
+        }
+        return;
+    }
+    if (townPickerOpen_)
+    {
+        return;
+    }
     if (key == 'r' && (level_.Dead() || level_.Cleared()))
     {
         // Retrying is explicit. An unreadable existing save remains protected.
@@ -175,7 +191,7 @@ void Prototype::Key(unsigned char key, bool down)
         hackProgress_ = 0;
         level_.Player().npcAttackRequested = false;
     }
-    if (std::string("gtyuijhc").find(char(key)) != std::string::npos)
+    if (std::string("glyuijhc").find(char(key)) != std::string::npos)
     {
         if (!paused_ && !level_.Dead())
         {
@@ -249,8 +265,8 @@ void Prototype::Key(unsigned char key, bool down)
 void Prototype::Update(float dt)
 {
     // Wall-clock sampling also publishes pause/death states without advancing simulation.
-    monitor_.Tick(level_, world_, paused_);
-    if (paused_)
+    monitor_.Tick(level_, world_, paused_ || townPickerOpen_);
+    if (paused_ || townPickerOpen_)
     {
         return;
     }
@@ -958,7 +974,7 @@ GameProfileState Prototype::ProfileState() const
     state.enemies = level_.Scene().Count<EnemyActor>();
     state.projectiles = level_.Scene().Count<ProjectileActor>();
     state.loot = level_.Scene().Count<LootActor>();
-    state.paused = paused_;
+    state.paused = paused_ || townPickerOpen_;
     state.scan = scan_;
     state.boss = level_.BossSpawned();
     state.cleared = level_.Cleared();

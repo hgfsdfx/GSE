@@ -134,7 +134,7 @@ void Prototype::DrawTown(const TownActor& town)
                 Color(.12f, .23f, .28f));
         r_.Text(point.x - r_.TextWidth(label, .9f) / 2, point.y - 60 * zoom_, label, color, .9f);
     };
-    stall({-140, 0}, "의료소 / T", Cyan);
+    stall({-140, 0}, "의료소 / L", Cyan);
     stall({140, 0}, "부품 상점 / I Y", Amber);
     stall({0, -160}, "강화소 / U", Pink);
     stall({0, 160}, "우편·소문 게시판", Cyan);
@@ -336,7 +336,7 @@ void Prototype::DrawOpenWorldHud()
                      + std::to_string(Society::BuyPrice(townIndex)) + " 크레딧",
                  Muted);
         }
-        text(36, 425, "T 회복 12 / I 구매 / Y 판매 / U 강화", Cyan, 1.05f, 274);
+        text(36, 425, "L 회복 12 / I 구매 / Y 판매 / U 강화", Cyan, 1.05f, 274);
     }
     else
     {
@@ -419,10 +419,15 @@ void Prototype::DrawOpenWorldHud()
         ++line;
     }
     rect(0, h - 102, w, 102, Panel);
-    text(25, h - 89, "WASD 이동 / Space 달리기 / E 길게 해킹 / G 의뢰 / C 전력 우회", White, 1.15f);
+    text(25,
+         h - 89,
+         "WASD 이동 / Space 달리기 / E 길게 해킹 / G 의뢰 / C 전력 우회 / T 도시 이동",
+         White,
+         1.15f,
+         w - 310);
     text(25,
          h - 60,
-         "좌클릭 NPC 공격 / 우클릭 취소 / T 회복 / I 구매 / Y 판매 / U 강화 / J PK / H 반격",
+         "좌클릭 NPC 공격 / 우클릭 취소 / L 회복 / I 구매 / Y 판매 / U 강화 / J PK / H 반격",
          Cyan,
          1.15f,
          w - 310);
@@ -468,4 +473,49 @@ void Prototype::DrawOpenWorldHud()
              Pink,
              1.8f);
     }
+    if (townPickerOpen_)
+    {
+        DrawTownPicker();
+    }
+}
+
+void Prototype::DrawTownPicker()
+{
+    const float ui = std::min(1.f, std::min(r_.Width() / 1120.f, r_.Height() / 680.f));
+    const float width = 620 * ui, height = 460 * ui;
+    const float left = (r_.Width() - width) * .5f, top = (r_.Height() - height) * .5f;
+    r_.Rect(0, 0, float(r_.Width()), float(r_.Height()), Color(0, .01f, .025f, .88f));
+    r_.Rect(left, top, width, height, Panel);
+    r_.Text(left + 24 * ui, top + 20 * ui, "도시 선택 / 순간이동", Cyan, 1.7f * ui);
+    r_.Text(left + 24 * ui,
+            top + 58 * ui,
+            "이동할 도시를 클릭하세요 / T · Esc · 우클릭으로 닫기",
+            Muted,
+            1.05f * ui);
+    townHitRegions_.clear();
+    const auto position = level_.Player().WorldPosition();
+    const int current = level_.Citizens().NearbyTown(position);
+    for (int town = 0; town < Society::TownCount; ++town)
+    {
+        const float y = top + (94 + town * 44) * ui;
+        const HudHitRegion region{left + 22 * ui, y, width - 44 * ui, 36 * ui};
+        townHitRegions_.push_back(region);
+        r_.Rect(region.x,
+                region.y,
+                region.width,
+                region.height,
+                town == current ? Color(.08f, .24f, .28f) : Color(.055f, .105f, .16f));
+        const std::string label =
+            std::string(Society::TownName(town)) + (town == current ? " / 현재 도시" : "");
+        r_.Text(region.x + 12 * ui, y + 8 * ui, label, town == current ? Cyan : White, 1.15f * ui);
+        const auto destination = Society::TownCenter(town);
+        const auto coordinates =
+            std::to_string(int(destination.x)) + ", " + std::to_string(int(destination.y));
+        r_.Text(region.x + region.width - 150 * ui, y + 9 * ui, coordinates, Muted, 1.f * ui);
+    }
+    r_.Text(left + 24 * ui,
+            top + 418 * ui,
+            "도시 선택 중에는 게임이 일시정지됩니다 / 마을 회복: L",
+            Muted,
+            1.05f * ui);
 }

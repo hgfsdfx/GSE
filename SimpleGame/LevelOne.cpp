@@ -65,7 +65,7 @@ void LevelOne::Start(World& world)
     world.Stream(Player().WorldPosition(), 3);
     navigation_.BuildFlow(world, Player().WorldPosition());
     PopulateEnemies(world, Player().WorldPosition());
-    Say("녹스 / G 패치의 의뢰 · T 회복 · I 부품 구매 · Y 판매 · U 강화");
+    Say("녹스 / G 패치의 의뢰 · L 회복 · I 부품 구매 · Y 판매 · U 강화");
 }
 
 uint64_t LevelOne::Random()
@@ -356,6 +356,44 @@ Society& LevelOne::Citizens()
 const Society& LevelOne::Citizens() const
 {
     return society_;
+}
+
+bool LevelOne::TeleportToTown(int town, World& world, int streamRadius)
+{
+    if (town < 0 || town >= Society::TownCount || Dead())
+    {
+        return false;
+    }
+    const auto previous = Player().WorldPosition();
+    auto destination = Society::TownCenter(town);
+    world.Stream(destination, streamRadius);
+    scene_.FlushDestroyed();
+    if (!world.FindWalkableNear(destination))
+    {
+        world.Stream(previous, streamRadius);
+        scene_.FlushDestroyed();
+        return false;
+    }
+    auto& player = Player();
+    player.SetWorldPosition(destination);
+    player.input = {};
+    player.running = false;
+    player.npcAttackRequested = false;
+    player.npcAttackTarget = 0;
+    player.npcAttackTargetLife = 0;
+    for (auto& shot : scene_.Actors<ProjectileActor>())
+    {
+        shot.Destroy();
+    }
+    for (auto& pulse : scene_.Actors<PulseActor>())
+    {
+        pulse.Destroy();
+    }
+    scene_.FlushDestroyed();
+    navigation_.BuildFlow(world, destination);
+    flowTimer_ = .4f;
+    spawnTimer_ = 0;
+    return true;
 }
 
 void LevelOne::SocietyCommand(unsigned char key, World& world)
